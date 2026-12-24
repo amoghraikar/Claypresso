@@ -21,6 +21,8 @@ import {
 import { useCart } from '@/context/CartContext';
 import { BUSINESS_RULES } from '@/types/product';
 import { apiClient } from '@/services/apiClient';
+import { authService } from '@/services/authService';
+import { User as UserType } from '@/types/auth';
 import {
   CheckoutFormValues,
   CheckoutFormErrors,
@@ -44,6 +46,8 @@ export default function CheckoutPage() {
   } = useCart();
 
   const [mounted, setMounted] = useState(false);
+  const [authChecking, setAuthChecking] = useState(true);
+  const [currentUser, setCurrentUser] = useState<UserType | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -80,6 +84,31 @@ export default function CheckoutPage() {
 
   useEffect(() => {
     setMounted(true);
+
+    async function verifyCustomerSession() {
+      try {
+        const res = await apiClient.get<UserType>('/api/auth/me');
+        if (res.success && res.data) {
+          setCurrentUser(res.data);
+          authService.setSessionUser(res.data, true);
+          const fullName = `${res.data.firstName || ''} ${res.data.lastName || ''}`.trim();
+          setForm((prev) => ({
+            ...prev,
+            fullName: prev.fullName || fullName,
+            email: prev.email || res.data?.email || '',
+            phone: prev.phone || res.data?.phone || '',
+          }));
+        } else {
+          setCurrentUser(null);
+        }
+      } catch {
+        setCurrentUser(null);
+      } finally {
+        setAuthChecking(false);
+      }
+    }
+
+    verifyCustomerSession();
   }, []);
 
   const shippingFee = hasFreeShipping ? 0 : BUSINESS_RULES.standardShippingFee;
@@ -195,6 +224,10 @@ export default function CheckoutPage() {
       );
 
       if (!serverRes.success || !serverRes.data) {
+        if (serverRes.error && serverRes.error.toLowerCase().includes('sign in')) {
+          router.push('/account/login?redirect=/checkout');
+          return;
+        }
         setSubmitError(serverRes.error || 'Failed to place order. Please review your cart.');
         setSubmitting(false);
         return;
@@ -320,11 +353,68 @@ export default function CheckoutPage() {
     }
   };
 
-  if (!mounted) {
+  if (!mounted || authChecking) {
     return (
       <div className={styles.checkoutPage}>
         <div className="container" style={{ textAlign: 'center', padding: '100px 0' }}>
           <p>Preparing secure checkout...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Require customer account (no guest checkout)
+  if (!currentUser) {
+    return (
+      <div className={styles.checkoutPage}>
+        <div className="container">
+          <div className={styles.emptyCard} style={{ maxWidth: 520, margin: '40px auto' }}>
+            <div className={styles.emptyIconWrapper}>
+              <Lock size={30} />
+            </div>
+            <h1 style={{ fontFamily: 'var(--font-display)', fontSize: '26px', marginBottom: 10 }}>
+              Sign In to Place Your Order
+            </h1>
+            <p style={{ color: 'var(--color-text-secondary)', marginBottom: 24, fontSize: '15px', lineHeight: 1.55 }}>
+              Create a free Claypresso account or sign in to continue to checkout. Your bag ({totalItems}{' '}
+              {totalItems === 1 ? 'item' : 'items'}) is saved safely for you.
+            </p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12, width: '100%', maxWidth: 320, margin: '0 auto' }}>
+              <Link
+                href="/account/login?redirect=/checkout"
+                className={styles.submitBtn}
+                style={{ display: 'inline-flex', textDecoration: 'none', justifyContent: 'center', alignItems: 'center', gap: 8 }}
+              >
+                <span>Sign In</span>
+                <ArrowRight size={16} />
+              </Link>
+              <Link
+                href="/account/register?redirect=/checkout"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 8,
+                  height: 48,
+                  borderRadius: '999px',
+                  border: '1.5px solid var(--color-espresso)',
+                  color: 'var(--color-espresso)',
+                  fontSize: '14px',
+                  fontWeight: 700,
+                  textDecoration: 'none',
+                  background: '#FFFFFF',
+                }}
+              >
+                <span>Create Free Account</span>
+              </Link>
+              <Link
+                href="/cart"
+                style={{ fontSize: '13px', color: 'var(--color-text-muted)', textDecoration: 'none', marginTop: 4 }}
+              >
+                ← Back to Cart
+              </Link>
+            </div>
+          </div>
         </div>
       </div>
     );
@@ -410,7 +500,7 @@ export default function CheckoutPage() {
                 <h2 className={styles.sectionTitle}>Contact Information</h2>
               </div>
               <p className={styles.sectionNote}>
-                Guest checkout enabled. We use this to send your parcel dispatch tracking.
+                Signed in as <strong>{currentUser.email}</strong>. We&apos;ll send your order confirmation and dispatch tracking here.
               </p>
 
               <div className={styles.formRow}>

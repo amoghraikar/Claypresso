@@ -78,11 +78,13 @@ export default function AuthCard({ initialMode, guestNotice }: AuthCardProps) {
     setMode(newMode);
     setError(null);
     setShowForgot(false);
-    // Push the URL without full refresh for clean address bar & history
+    // Push the URL without full refresh, preserving any ?redirect= parameter
+    const redirectParam = searchParams.get('redirect');
+    const suffix = redirectParam ? `?redirect=${encodeURIComponent(redirectParam)}` : '';
     if (newMode === 'login') {
-      window.history.replaceState(null, '', '/account/login');
+      window.history.replaceState(null, '', `/account/login${suffix}`);
     } else {
-      window.history.replaceState(null, '', '/account/register');
+      window.history.replaceState(null, '', `/account/register${suffix}`);
     }
   };
 
@@ -208,8 +210,14 @@ export default function AuthCard({ initialMode, guestNotice }: AuthCardProps) {
                 <p className={styles.authSubtitle} style={{ marginBottom: 24 }}>
                   You are currently authenticated as <strong>{currentUser.email}</strong>.
                 </p>
-                <Link href="/account" className={styles.authSubmitBtn} style={{ textDecoration: 'none' }}>
-                  <span>Proceed to Your Account</span>
+                <Link
+                  href={searchParams.get('redirect') || '/account'}
+                  className={styles.authSubmitBtn}
+                  style={{ textDecoration: 'none' }}
+                >
+                  <span>
+                    {searchParams.get('redirect') ? 'Continue' : 'Proceed to Your Account'}
+                  </span>
                   <ArrowRight size={16} />
                 </Link>
               </div>

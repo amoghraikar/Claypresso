@@ -235,8 +235,8 @@ export const Header: React.FC = () => {
 
                       <button
                         type="button"
-                        onClick={() => {
-                          authService.logout();
+                        onClick={async () => {
+                          await authService.logout();
                           setCurrentUser(null);
                           setUserDropdownOpen(false);
                           router.push('/');
@@ -424,7 +424,7 @@ export const Header: React.FC = () => {
                 style={{ color: 'var(--color-warm-brown)' }}
                 onClick={() => setMobileMenuOpen(false)}
               >
-                Register
+                Sign Up
               </Link>
             </div>
           )}

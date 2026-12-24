@@ -271,6 +271,9 @@ export const CartDrawer: React.FC = () => {
             </div>
 
             {/* Primary Magnetic CTA (Section 16) */}
+            <p style={{ fontSize: '11.5px', color: 'var(--color-text-muted)', textAlign: 'center', margin: '0 0 8px' }}>
+              Account required to place your order
+            </p>
             <Magnetic strength={0.28} maxOffset={10} style={{ width: '100%' }}>
               <Link
                 href="/checkout"

@@ -6,6 +6,14 @@ import { apiSuccess, apiError } from '@/lib/response';
 export async function POST(req: NextRequest) {
   try {
     const session = await getSessionUser(req);
+    if (!session) {
+      return apiError(
+        'Please sign in or create an account to submit a custom order request.',
+        401,
+        'AUTH_REQUIRED'
+      );
+    }
+
     const body = await req.json();
     const {
       customer,
@@ -39,7 +47,7 @@ export async function POST(req: NextRequest) {
     const customOrder = await prisma.customOrder.create({
       data: {
         referenceNumber,
-        userId: session?.userId || null,
+        userId: session.userId,
         name: customer.fullName.trim(),
         email: customer.email.trim().toLowerCase(),
         phone: customer.phone.trim(),

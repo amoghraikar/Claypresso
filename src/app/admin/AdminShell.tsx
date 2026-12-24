@@ -223,7 +223,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
             }}
           >
             <Plus size={16} strokeWidth={2.5} />
-            <span>+ Add New Product</span>
+            <span>Add New Product</span>
           </Link>
         </div>
 
@@ -248,7 +248,11 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
           })}
         </nav>
 
-        <div className={styles.sidebarFooter}>
+        <div className={styles.sidebarFooter} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <Link href="/admin/settings#owner-account" className={styles.storeLink} onClick={() => setSidebarOpen(false)}>
+            <span>My Owner Login &amp; Team</span>
+            <Settings size={14} />
+          </Link>
           <Link href="/" target="_blank" className={styles.storeLink}>
             <span>View Public Store</span>
             <ExternalLink size={14} />
@@ -291,7 +295,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
               }}
             >
               <Plus size={14} />
-              <span>+ Add Piece</span>
+              <span>Add Piece</span>
             </Link>
 
             <button

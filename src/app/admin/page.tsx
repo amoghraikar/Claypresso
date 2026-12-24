@@ -8,26 +8,86 @@ import {
   Clock,
   Sparkles,
   AlertTriangle,
-  ArrowUpRight,
-  TrendingUp,
-  Package,
+  PlusCircle,
+  Layers,
+  Tag,
+  MessageSquare,
+  Users,
+  Settings,
+  ArrowRight,
+  KeyRound,
 } from 'lucide-react';
 import { apiClient } from '@/services/apiClient';
 import styles from './dashboard.module.css';
+
+const QUICK_ACTIONS = [
+  {
+    href: '/admin/products/new',
+    title: 'Add a New Product',
+    desc: 'Upload photos, set a price, and publish to your shop.',
+    icon: <PlusCircle size={20} />,
+    highlight: true,
+  },
+  {
+    href: '/admin/orders',
+    title: 'Manage & Ship Orders',
+    desc: 'See new purchases, mark packed, and add tracking info.',
+    icon: <ShoppingBag size={20} />,
+  },
+  {
+    href: '/admin/custom-orders',
+    title: 'Custom Requests',
+    desc: 'View reference photos and send price quotes to buyers.',
+    icon: <Sparkles size={20} />,
+  },
+  {
+    href: '/admin/inventory',
+    title: 'Update Stock Counts',
+    desc: 'Change how many pieces are left with one tap.',
+    icon: <Layers size={20} />,
+  },
+  {
+    href: '/admin/discounts',
+    title: 'Create Discount Coupons',
+    desc: 'Make promo codes like WELCOME10 for sales or gifts.',
+    icon: <Tag size={20} />,
+  },
+  {
+    href: '/admin/reviews',
+    title: 'Approve Customer Reviews',
+    desc: 'Choose which reviews appear on your product pages.',
+    icon: <MessageSquare size={20} />,
+  },
+  {
+    href: '/admin/customers',
+    title: 'View Your Customers',
+    desc: 'See repeat buyers, contact info, and order history.',
+    icon: <Users size={20} />,
+  },
+  {
+    href: '/admin/settings#owner-account',
+    title: 'My Login & Store Settings',
+    desc: 'Change your email/password, add helpers, or edit shipping.',
+    icon: <Settings size={20} />,
+  },
+];
 
 export default function AdminDashboardPage() {
   const [data, setData] = useState<any>(null);
   const [recentOrders, setRecentOrders] = useState<any[]>([]);
   const [recentCustom, setRecentCustom] = useState<any[]>([]);
+  const [isDefaultOwnerEmail, setIsDefaultOwnerEmail] = useState(false);
+  const [ownerName, setOwnerName] = useState<string>('');
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     async function loadDashboard() {
       try {
-        const [dashRes, ordersRes, customRes] = await Promise.all([
+        const [dashRes, ordersRes, customRes, accountRes] = await Promise.all([
           apiClient.get<any>('/api/admin/dashboard'),
           apiClient.get<any>('/api/admin/orders'),
           apiClient.get<any>('/api/admin/custom-orders'),
+          apiClient.get<any>('/api/admin/account'),
         ]);
 
         if (dashRes.success && dashRes.data) {
@@ -38,6 +98,10 @@ export default function AdminDashboardPage() {
         }
         if (customRes.success && customRes.data) {
           setRecentCustom(customRes.data.slice(0, 4));
+        }
+        if (accountRes.success && accountRes.data) {
+          setIsDefaultOwnerEmail(Boolean(accountRes.data.isDefaultEmail));
+          setOwnerName(accountRes.data.name || '');
         }
       } catch (err) {
         console.error('Failed to load dashboard:', err);
@@ -52,7 +116,7 @@ export default function AdminDashboardPage() {
   if (loading) {
     return (
       <div style={{ padding: '60px', textAlign: 'center', color: 'var(--color-text-secondary)' }}>
-        Loading studio operations data...
+        Loading your Claypresso Studio...
       </div>
     );
   }
@@ -69,7 +133,73 @@ export default function AdminDashboardPage() {
 
   return (
     <div className={styles.dashboardGrid}>
-      {/* 6 PRIMARY METRICS CARDS */}
+      {/* Friendly Personalize Login Banner if still using starter email */}
+      {isDefaultOwnerEmail && (
+        <div className={styles.starterBanner}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+            <div
+              style={{
+                width: 42,
+                height: 42,
+                borderRadius: '12px',
+                background: 'rgba(235, 122, 102, 0.22)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <KeyRound size={20} color="#F6D9C8" />
+            </div>
+            <div>
+              <h2 className={styles.starterBannerTitle}>
+                Make this studio yours in 30 seconds
+              </h2>
+              <p className={styles.starterBannerText}>
+                You&apos;re using the starter login (<code>admin@claypresso.com</code>). Set your own email and password so only you can manage your shop.
+              </p>
+            </div>
+          </div>
+          <Link href="/admin/settings#owner-account" className={styles.starterBannerBtn}>
+            <span>Personalize My Login</span>
+            <ArrowRight size={15} />
+          </Link>
+        </div>
+      )}
+
+      {/* Owner Quick Actions Hub — plain-English cards for everything the owner can do */}
+      <section className={styles.quickActionsSection} aria-label="Quick Actions">
+        <div className={styles.quickActionsHeader}>
+          <div>
+            <h2 className={styles.quickActionsHeading}>
+              {ownerName ? `Hi ${ownerName.split(' ')[0]} — what would you like to do today?` : 'What would you like to do today?'}
+            </h2>
+            <p className={styles.quickActionsSub}>
+              Tap any card below to manage your shop. No coding or special links needed.
+            </p>
+          </div>
+        </div>
+
+        <div className={styles.quickActionsGrid}>
+          {QUICK_ACTIONS.map((action) => (
+            <Link key={action.href} href={action.href} className={styles.quickActionCard}>
+              <div
+                className={`${styles.quickActionIcon} ${
+                  action.highlight ? styles.quickActionIconHighlight : ''
+                }`}
+              >
+                {action.icon}
+              </div>
+              <div>
+                <div className={styles.quickActionTitle}>{action.title}</div>
+                <div className={styles.quickActionDesc}>{action.desc}</div>
+              </div>
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      {/* 5 PRIMARY METRICS CARDS */}
       <div className={styles.metricsGrid}>
         <div className={styles.metricCard}>
           <div className={styles.metricHeader}>
@@ -228,7 +358,7 @@ export default function AdminDashboardPage() {
                         <div style={{ fontWeight: 600, fontSize: '13px' }}>{p.name}</div>
                       </div>
                     </div>
-                    <Link href={`/admin/inventory`} className={styles.actionBtnSmall}>
+                    <Link href="/admin/inventory" className={styles.actionBtnSmall}>
                       Adjust
                     </Link>
                   </div>

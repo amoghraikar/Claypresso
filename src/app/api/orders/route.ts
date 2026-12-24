@@ -7,6 +7,14 @@ import { apiSuccess, apiError } from '@/lib/response';
 export async function POST(req: NextRequest) {
   try {
     const session = await getSessionUser(req);
+    if (!session) {
+      return apiError(
+        'Please sign in or create an account to place an order.',
+        401,
+        'AUTH_REQUIRED'
+      );
+    }
+
     const body = await req.json();
     const { customer, shippingAddress, items, paymentMethod = 'UPI', discountCode, isSimulation = false } = body;
 
@@ -166,7 +174,7 @@ export async function POST(req: NextRequest) {
       const order = await tx.order.create({
         data: {
           orderNumber,
-          userId: session?.userId || null,
+          userId: session.userId,
           customerName: customer.fullName.trim(),
           customerEmail: customer.email.trim().toLowerCase(),
           customerPhone: customer.phone.trim(),

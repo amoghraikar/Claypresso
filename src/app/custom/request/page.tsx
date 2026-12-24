@@ -25,6 +25,9 @@ import {
 } from '@/types/custom';
 import { Magnetic } from '@/components/common/Motion';
 import { customRequestService } from '@/services/customRequestService';
+import { apiClient } from '@/services/apiClient';
+import { authService } from '@/services/authService';
+import { User as UserType } from '@/types/auth';
 import { BUSINESS_RULES } from '@/types/product';
 import styles from './request.module.css';
 
@@ -53,6 +56,33 @@ export default function CustomRequestPage() {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [authChecking, setAuthChecking] = useState(true);
+  const [currentUser, setCurrentUser] = useState<UserType | null>(null);
+
+  useEffect(() => {
+    async function verifyUser() {
+      try {
+        const res = await apiClient.get<UserType>('/api/auth/me');
+        if (res.success && res.data) {
+          setCurrentUser(res.data);
+          authService.setSessionUser(res.data, true);
+          const fullName = `${res.data.firstName || ''} ${res.data.lastName || ''}`.trim();
+          setForm((prev) => ({
+            ...prev,
+            fullName: prev.fullName || fullName,
+            email: prev.email || res.data?.email || '',
+            phone: prev.phone || res.data?.phone || '',
+          }));
+        }
+      } catch {
+        setCurrentUser(null);
+      } finally {
+        setAuthChecking(false);
+      }
+    }
+
+    verifyUser();
+  }, []);
 
   // Field Refs for auto-focus on error
   const fieldRefs = {
@@ -239,6 +269,75 @@ export default function CustomRequestPage() {
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   };
+
+  if (authChecking) {
+    return (
+      <div className={styles.requestPage}>
+        <div className="container" style={{ textAlign: 'center', padding: '100px 0' }}>
+          <p>Loading custom order studio...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!currentUser) {
+    return (
+      <div className={styles.requestPage}>
+        <div className="container">
+          <div
+            className={styles.sectionCard}
+            style={{ maxWidth: 520, margin: '48px auto', textAlign: 'center', padding: '44px 32px' }}
+          >
+            <Sparkles size={32} color="var(--color-warm-brown)" style={{ margin: '0 auto 14px' }} />
+            <h1 style={{ fontFamily: 'var(--font-display)', fontSize: '26px', marginBottom: 10 }}>
+              Sign In to Request a Custom Piece
+            </h1>
+            <p style={{ color: 'var(--color-text-secondary)', marginBottom: 24, fontSize: '15px', lineHeight: 1.55 }}>
+              Please sign in or create a free account so we can attach your custom commission, reference photos, and price quote directly to your account.
+            </p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 300, margin: '0 auto' }}>
+              <Link
+                href="/account/login?redirect=/custom/request"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 8,
+                  height: 48,
+                  borderRadius: '999px',
+                  background: 'var(--color-espresso)',
+                  color: '#FFFFFF',
+                  fontSize: '14px',
+                  fontWeight: 700,
+                  textDecoration: 'none',
+                }}
+              >
+                <span>Sign In</span>
+                <ArrowRight size={16} />
+              </Link>
+              <Link
+                href="/account/register?redirect=/custom/request"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  height: 46,
+                  borderRadius: '999px',
+                  border: '1.5px solid var(--color-espresso)',
+                  color: 'var(--color-espresso)',
+                  fontSize: '14px',
+                  fontWeight: 700,
+                  textDecoration: 'none',
+                }}
+              >
+                Create Free Account
+              </Link>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={styles.requestPage}>

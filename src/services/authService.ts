@@ -19,6 +19,23 @@ export const authService = {
   },
 
   /**
+   * Stores an updated authenticated user in browser storage (used after setup or owner profile changes).
+   */
+  setSessionUser(user: User, remember: boolean = true): void {
+    if (typeof window === 'undefined') return;
+    const serialized = JSON.stringify(user);
+    try {
+      if (remember) {
+        localStorage.setItem(AUTH_STORAGE_KEY, serialized);
+        sessionStorage.removeItem(AUTH_STORAGE_KEY);
+      } else {
+        sessionStorage.setItem(AUTH_STORAGE_KEY, serialized);
+        localStorage.removeItem(AUTH_STORAGE_KEY);
+      }
+    } catch {}
+  },
+
+  /**
    * Checks whether an active user session exists.
    */
   isAuthenticated(): boolean {
