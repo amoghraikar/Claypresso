@@ -16,6 +16,7 @@ export async function GET() {
 
     const formatted = categories.map((c) => ({
       id: c.slug,
+      dbId: c.id,
       name: c.name,
       slug: c.slug,
       description: c.description || '',

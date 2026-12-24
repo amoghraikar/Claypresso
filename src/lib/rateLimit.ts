@@ -1,25 +1,31 @@
 /**
  * Claypresso In-Memory Sliding Window Rate Limiter
- * Provides rate limiting protection for authentication, checkout, and upload routes.
+ * Note: For multi-instance / serverless production deployments, swap this store
+ * with Redis / Upstash so counters are shared across instances.
  */
 
 interface RateLimitRecord {
   timestamps: number[];
+  windowMs: number;
 }
 
 const rateLimitStore = new Map<string, RateLimitRecord>();
 
-// Garbage collect expired buckets every 5 minutes
+// Garbage collect expired buckets every 5 minutes using each record's own windowMs
 if (typeof setInterval !== 'undefined') {
-  setInterval(() => {
+  const timer = setInterval(() => {
     const now = Date.now();
     for (const [key, record] of rateLimitStore.entries()) {
-      record.timestamps = record.timestamps.filter((ts) => now - ts < 60000);
+      record.timestamps = record.timestamps.filter((ts) => now - ts < record.windowMs);
       if (record.timestamps.length === 0) {
         rateLimitStore.delete(key);
       }
     }
-  }, 300000);
+  }, 300_000);
+  // Prevent GC timer from blocking Node/Vitest process exit
+  if (typeof timer === 'object' && 'unref' in timer && typeof timer.unref === 'function') {
+    timer.unref();
+  }
 }
 
 export interface RateLimitOptions {
@@ -35,15 +41,17 @@ export interface RateLimitResult {
 
 export function checkRateLimit(
   identifier: string,
-  options: RateLimitOptions = { limit: 20, windowMs: 60000 }
+  options: RateLimitOptions = { limit: 20, windowMs: 60_000 }
 ): RateLimitResult {
   const now = Date.now();
   const windowStart = now - options.windowMs;
 
   let record = rateLimitStore.get(identifier);
   if (!record) {
-    record = { timestamps: [] };
+    record = { timestamps: [], windowMs: options.windowMs };
     rateLimitStore.set(identifier, record);
+  } else {
+    record.windowMs = Math.max(record.windowMs, options.windowMs);
   }
 
   // Filter timestamps within current window
@@ -65,6 +73,13 @@ export function checkRateLimit(
     remaining: options.limit - record.timestamps.length,
     resetMs: options.windowMs,
   };
+}
+
+/**
+ * Helper for tests to clear rate-limit state between assertions.
+ */
+export function resetRateLimitStore(): void {
+  rateLimitStore.clear();
 }
 
 export function getClientIp(req: Request): string {

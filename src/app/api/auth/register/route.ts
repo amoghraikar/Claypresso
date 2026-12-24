@@ -1,60 +1,48 @@
 import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { hashPassword, signAuthToken, AUTH_COOKIE_NAME } from '@/lib/auth';
+import { registerSchema, getFirstZodError } from '@/lib/validation';
 import { apiSuccess, apiError } from '@/lib/response';
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
-    const { firstName, lastName, email, password, phone } = body;
-
-    // Validation
-    if (!firstName || !firstName.trim()) {
-      return apiError('First name is required', 400);
-    }
-    if (!email || !email.trim()) {
-      return apiError('Email is required', 400);
-    }
-    const cleanEmail = email.trim().toLowerCase();
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(cleanEmail)) {
-      return apiError('Please enter a valid email address', 400);
-    }
-    if (!password || password.length < 6) {
-      return apiError('Password must be at least 6 characters long', 400);
+    const rawBody: unknown = await req.json();
+    const parsed = registerSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return apiError(getFirstZodError(parsed.error), 400, 'VALIDATION_ERROR');
     }
 
-    // Check if user already exists
+    const { firstName, lastName, email, password, phone } = parsed.data;
+
     const existing = await prisma.user.findUnique({
-      where: { email: cleanEmail },
+      where: { email },
+      select: { id: true },
     });
     if (existing) {
       return apiError('An account with this email address already exists', 409, 'USER_EXISTS');
     }
 
     const passwordHash = await hashPassword(password);
-    const fullName = `${firstName.trim()} ${lastName ? lastName.trim() : ''}`.trim();
+    const fullName = `${firstName} ${lastName}`.trim();
 
     const user = await prisma.user.create({
       data: {
-        email: cleanEmail,
+        email,
         passwordHash,
         name: fullName,
-        phone: phone ? phone.trim() : null,
-        role: 'CUSTOMER',
+        phone: phone || null,
+        role: 'CUSTOMER', // Strictly hardcoded — shoppers can never self-assign ADMIN
       },
     });
 
-    // Create empty wishlist for new user
     await prisma.wishlist.create({
       data: { userId: user.id },
     });
 
-    // Sign JWT token
     const token = await signAuthToken({
       userId: user.id,
       email: user.email,
-      role: user.role as any,
+      role: 'CUSTOMER',
       name: user.name,
     });
 
@@ -62,28 +50,27 @@ export async function POST(req: NextRequest) {
       {
         user: {
           id: user.id,
-          firstName: firstName.trim(),
-          lastName: lastName ? lastName.trim() : '',
+          firstName,
+          lastName,
           email: user.email,
           phone: user.phone,
-          role: user.role,
+          role: 'CUSTOMER',
         },
         token,
       },
       201
     );
 
-    // Set HttpOnly cookie
     response.cookies.set(AUTH_COOKIE_NAME, token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
       path: '/',
-      maxAge: 7 * 24 * 60 * 60, // 7 days
+      maxAge: 7 * 24 * 60 * 60,
     });
 
     return response;
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Registration error:', error);
     return apiError('Failed to create account', 500, 'SERVER_ERROR');
   }

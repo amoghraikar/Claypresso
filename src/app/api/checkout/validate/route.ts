@@ -38,8 +38,13 @@ export async function POST(req: NextRequest) {
     const productMap = new Map(dbProducts.map((p) => [p.id, p]));
 
     for (const item of items) {
-      if (item.quantity <= 0) {
-        return apiError('Item quantity must be greater than zero.', 400, 'INVALID_QUANTITY');
+      if (
+        !item.productId ||
+        typeof item.productId !== 'string' ||
+        !Number.isInteger(item.quantity) ||
+        item.quantity <= 0
+      ) {
+        return apiError('Item quantity must be a positive integer.', 400, 'INVALID_QUANTITY');
       }
 
       const product = productMap.get(item.productId);

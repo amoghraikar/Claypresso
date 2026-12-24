@@ -1,4 +1,4 @@
-name: Claypresso CI Pipeline
+name: CI
 
 on:
   push:
@@ -7,34 +7,33 @@ on:
     branches: [main]
 
 jobs:
-  validate-and-build:
-    name: Typecheck, Validate & Build
+  web:
+    name: Web (TypeScript, Lint, Tests)
     runs-on: ubuntu-latest
-
-    env:
-      DATABASE_URL: "file:./dev.db"
-      JWT_SECRET: "ci-testing-jwt-secret-string-32-chars-long"
-      AUTH_SECRET: "ci-testing-auth-secret-string-32-chars-long"
-      NEXT_PUBLIC_APP_URL: "http://localhost:3000"
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: 'npm'
+          cache: npm
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npx tsc --noEmit
+      - run: npm run lint
+      - run: npm test
 
-      - name: Install dependencies
-        run: npm ci || npm install
-
-      - name: Generate Prisma Client
-        run: npx prisma generate
-
-      - name: Run Typecheck
-        run: npx tsc --noEmit
-
-      - name: Build Next.js application
-        run: npm run build
+  android-app:
+    name: Flutter Owner App (Analyze & Test)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: claypresso_owner_app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test

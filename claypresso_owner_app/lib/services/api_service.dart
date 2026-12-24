@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 import 'package:path/path.dart' as p;
@@ -32,13 +33,29 @@ class ApiService {
   String? token;
   Map<String, dynamic>? currentUser;
 
+  static const _secureStorage = FlutterSecureStorage();
   static final ApiService instance = ApiService._();
   ApiService._();
 
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
     baseUrl = prefs.getString(_keyBaseUrl) ?? defaultBaseUrl;
-    token = prefs.getString(_keyToken);
+
+    // Read JWT from encrypted Keystore/Keychain; migrate legacy plaintext key if present
+    try {
+      token = await _secureStorage.read(key: _keyToken);
+      if (token == null || token!.isEmpty) {
+        final legacyToken = prefs.getString(_keyToken);
+        if (legacyToken != null && legacyToken.isNotEmpty) {
+          token = legacyToken;
+          await _secureStorage.write(key: _keyToken, value: legacyToken);
+          await prefs.remove(_keyToken);
+        }
+      }
+    } catch (_) {
+      token = prefs.getString(_keyToken);
+    }
+
     final userRaw = prefs.getString(_keyUser);
     if (userRaw != null && userRaw.isNotEmpty) {
       try {
@@ -60,8 +77,13 @@ class ApiService {
     token = newToken;
     currentUser = user;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_keyToken, newToken);
     await prefs.setString(_keyUser, jsonEncode(user));
+    await prefs.remove(_keyToken);
+    try {
+      await _secureStorage.write(key: _keyToken, value: newToken);
+    } catch (_) {
+      await prefs.setString(_keyToken, newToken);
+    }
   }
 
   Future<void> clearSession() async {
@@ -70,6 +92,9 @@ class ApiService {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_keyToken);
     await prefs.remove(_keyUser);
+    try {
+      await _secureStorage.delete(key: _keyToken);
+    } catch (_) {}
   }
 
   Map<String, String> _headers() {

@@ -47,6 +47,7 @@ export async function PUT(
       slug,
       description,
       categoryId,
+      categoryName,
       collection,
       price,
       productionType,
@@ -78,13 +79,29 @@ export async function PUT(
       else if (finalStatus === 'OUT_OF_STOCK') finalStatus = 'IN_STOCK';
     }
 
+    // Resolve category safely whether caller passes real dbId, slug, or name
+    let resolvedCategoryId: string | undefined;
+    if (categoryId) {
+      const cat = await prisma.category.findFirst({
+        where: { OR: [{ id: categoryId }, { slug: categoryId }] },
+        select: { id: true },
+      });
+      resolvedCategoryId = cat?.id;
+    } else if (categoryName) {
+      const cat = await prisma.category.findFirst({
+        where: { OR: [{ name: categoryName }, { slug: categoryName }] },
+        select: { id: true },
+      });
+      resolvedCategoryId = cat?.id;
+    }
+
     const updated = await prisma.product.update({
       where: { id: current.id },
       data: {
         name: name ? name.trim() : undefined,
         slug: slug ? slug.trim() : undefined,
         description: description ? description.trim() : undefined,
-        categoryId: categoryId || undefined,
+        categoryId: resolvedCategoryId || undefined,
         collection: collection !== undefined ? collection : undefined,
         price: price !== undefined ? parseFloat(String(price)) : undefined,
         productionType: productionType || undefined,

@@ -1,10 +1,16 @@
 import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { getSessionUser } from '@/lib/auth';
 import { paymentProvider } from '@/lib/payments';
 import { apiSuccess, apiError } from '@/lib/response';
 
 export async function POST(req: NextRequest) {
   try {
+    const authSession = await getSessionUser(req);
+    if (!authSession) {
+      return apiError('Authentication required to start payment.', 401, 'UNAUTHORIZED');
+    }
+
     const body = await req.json();
     const { orderId } = body;
 
@@ -19,6 +25,10 @@ export async function POST(req: NextRequest) {
 
     if (!order) {
       return apiError('Order not found', 404);
+    }
+
+    if (authSession.role !== 'ADMIN' && order.userId !== authSession.userId) {
+      return apiError('Access denied. You do not own this order.', 403, 'FORBIDDEN');
     }
 
     if (order.paymentStatus === 'PAID') {

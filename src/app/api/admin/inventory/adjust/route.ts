@@ -1,17 +1,19 @@
 import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireAdminUser, logAdminAudit } from '@/lib/auth';
+import { adjustInventorySchema, getFirstZodError } from '@/lib/validation';
 import { apiSuccess, apiError } from '@/lib/response';
 
 export async function POST(req: NextRequest) {
   try {
     const admin = await requireAdminUser(req);
-    const body = await req.json();
-    const { productId, variantId, adjustment, newStock, reason = 'Manual correction' } = body;
-
-    if (!productId) {
-      return apiError('Product ID is required', 400);
+    const rawBody: unknown = await req.json();
+    const parsed = adjustInventorySchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return apiError(getFirstZodError(parsed.error), 400, 'VALIDATION_ERROR');
     }
+
+    const { productId, variantId, adjustment, newStock, reason } = parsed.data;
 
     const product = await prisma.product.findUnique({
       where: { id: productId },
@@ -21,15 +23,8 @@ export async function POST(req: NextRequest) {
       return apiError('Product not found', 404);
     }
 
-    let resultingStock = product.stock;
-
-    if (newStock !== undefined) {
-      resultingStock = parseInt(String(newStock), 10);
-    } else if (adjustment !== undefined) {
-      resultingStock = product.stock + parseInt(String(adjustment), 10);
-    } else {
-      return apiError('Either adjustment or newStock must be provided.', 400);
-    }
+    const resultingStock =
+      newStock !== undefined ? newStock : product.stock + (adjustment ?? 0);
 
     if (resultingStock < 0) {
       return apiError(
@@ -39,12 +34,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    let nextStatus = product.status;
-    if (resultingStock <= 0) nextStatus = 'OUT_OF_STOCK';
-    else if (resultingStock <= 3) nextStatus = 'LOW_STOCK';
-    else nextStatus = 'IN_STOCK';
+    const nextStatus =
+      resultingStock <= 0 ? 'OUT_OF_STOCK' : resultingStock <= 3 ? 'LOW_STOCK' : 'IN_STOCK';
 
-    // Update Product and Inventory
     const updated = await prisma.$transaction(async (tx) => {
       const p = await tx.product.update({
         where: { id: productId },
@@ -54,7 +46,6 @@ export async function POST(req: NextRequest) {
         },
       });
 
-      // Update base or variant inventory record
       if (variantId) {
         await tx.productVariant.update({
           where: { id: variantId },
@@ -85,11 +76,12 @@ export async function POST(req: NextRequest) {
       product: updated,
       message: `Stock for "${updated.name}" adjusted from ${product.stock} to ${resultingStock} (${reason}).`,
     });
-  } catch (err: any) {
-    if (err.message === 'UNAUTHORIZED_ADMIN') {
+  } catch (err: unknown) {
+    if (err instanceof Error && err.message === 'UNAUTHORIZED_ADMIN') {
       return apiError('Admin authorization required', 403, 'FORBIDDEN');
     }
-    console.error('Inventory adjustment error:', err);
-    return apiError(err.message || 'Failed to adjust inventory', 500);
+    const message = err instanceof Error ? err.message : 'Failed to adjust inventory';
+    console.error('Inventory adjustment error:', message);
+    return apiError(message, 500);
   }
 }

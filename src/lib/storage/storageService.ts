@@ -126,16 +126,10 @@ export class StorageService {
     const ext = path.extname(filename).toLowerCase();
     const uniqueName = `${crypto.randomUUID()}${ext}`;
 
-    if (this.storageDriver === 's3' && process.env.S3_BUCKET) {
-      // Future S3/Cloudflare R2 hook
-      // When S3_BUCKET is provided in .env
-      const url = `https://${process.env.S3_BUCKET}.s3.${process.env.AWS_REGION || 'ap-south-1'}.amazonaws.com/${folder}/${uniqueName}`;
-      return {
-        url,
-        filename: uniqueName,
-        size: buffer.length,
-        mimeType,
-      };
+    if (this.storageDriver === 's3') {
+      throw new Error(
+        'S3 storage driver is not implemented yet. Configure local storage (STORAGE_DRIVER=local) or implement the S3/R2 SDK upload adapter before enabling s3.'
+      );
     }
 
     // Default Production Local Disk Adapter

@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireAdminUser, logAdminAudit } from '@/lib/auth';
+import { createProductSchema, getFirstZodError } from '@/lib/validation';
 import { apiSuccess, apiError } from '@/lib/response';
 
 export async function GET(req: NextRequest) {
@@ -79,7 +80,12 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const admin = await requireAdminUser(req);
-    const body = await req.json();
+    const rawBody: unknown = await req.json();
+    const parsed = createProductSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return apiError(getFirstZodError(parsed.error), 400, 'VALIDATION_ERROR');
+    }
+
     const {
       name,
       slug,
@@ -88,19 +94,15 @@ export async function POST(req: NextRequest) {
       categoryName,
       collection,
       price,
-      productionType = 'READY_MADE',
-      productionTime = 'Ready to ship',
-      customizable = false,
-      material = 'Polymer Clay, Nickel-Free Hardware',
-      dimensions = 'Varies',
-      stock = 10,
-      images = [],
-      badges = '',
-    } = body;
-
-    if (!name?.trim() || !description?.trim() || price === undefined) {
-      return apiError('Name, description, and price are required.', 400);
-    }
+      productionType,
+      productionTime,
+      customizable,
+      material,
+      dimensions,
+      stock,
+      images,
+      badges,
+    } = parsed.data;
 
     // Auto-generate or sanitize slug
     const finalSlug = (slug || name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')).trim();
@@ -111,21 +113,32 @@ export async function POST(req: NextRequest) {
       return apiError('A product with this slug already exists.', 409);
     }
 
-    // Resolve category
-    let targetCatId = categoryId;
+    // Resolve category safely by real DB id, slug, or name
+    let targetCatId: string | undefined;
+    if (categoryId) {
+      const cat = await prisma.category.findFirst({
+        where: { OR: [{ id: categoryId }, { slug: categoryId }] },
+        select: { id: true },
+      });
+      targetCatId = cat?.id;
+    }
     if (!targetCatId && categoryName) {
       const cat = await prisma.category.findFirst({
         where: { OR: [{ name: categoryName }, { slug: categoryName }] },
+        select: { id: true },
       });
       targetCatId = cat?.id;
     }
     if (!targetCatId) {
-      const firstCat = await prisma.category.findFirst();
+      const firstCat = await prisma.category.findFirst({ select: { id: true } });
       targetCatId = firstCat?.id;
     }
+    if (!targetCatId) {
+      return apiError('No category exists yet. Please create a category first.', 400);
+    }
 
-    const numPrice = parseFloat(String(price));
-    const numStock = parseInt(String(stock), 10);
+    const numPrice = price;
+    const numStock = stock;
     const status = numStock <= 0 ? 'OUT_OF_STOCK' : numStock <= 3 ? 'LOW_STOCK' : 'IN_STOCK';
 
     const product = await prisma.product.create({

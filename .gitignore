@@ -31,6 +31,9 @@ yarn-error.log*
 *.db
 *.db-journal
 
+# runtime uploaded user/product media
+/public/uploads/
+
 # vercel
 .vercel
 

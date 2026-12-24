@@ -1,11 +1,17 @@
 import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { getSessionUser } from '@/lib/auth';
 import { paymentProvider } from '@/lib/payments';
 import { notificationService } from '@/lib/notifications';
 import { apiSuccess, apiError } from '@/lib/response';
 
 export async function POST(req: NextRequest) {
   try {
+    const session = await getSessionUser(req);
+    if (!session) {
+      return apiError('Authentication required to verify payment.', 401, 'UNAUTHORIZED');
+    }
+
     const body = await req.json();
     const { orderId, paymentId, signature, gatewayOrderId } = body;
 
@@ -23,6 +29,10 @@ export async function POST(req: NextRequest) {
 
     if (!order) {
       return apiError('Order not found', 404);
+    }
+
+    if (session.role !== 'ADMIN' && order.userId !== session.userId) {
+      return apiError('Access denied. You do not own this order.', 403, 'FORBIDDEN');
     }
 
     // Idempotency: If already paid, return early with current order

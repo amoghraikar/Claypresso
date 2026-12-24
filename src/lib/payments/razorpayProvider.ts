@@ -125,10 +125,9 @@ export class RazorpayPaymentProvider implements IPaymentProvider {
         .update(`${gatewayOrderId}|${paymentId}`)
         .digest('hex');
 
-      const isMatch = crypto.timingSafeEqual(
-        Buffer.from(generatedSignature),
-        Buffer.from(signature)
-      );
+      const genBuf = Buffer.from(generatedSignature, 'utf8');
+      const sigBuf = Buffer.from(signature, 'utf8');
+      const isMatch = genBuf.length === sigBuf.length && crypto.timingSafeEqual(genBuf, sigBuf);
 
       if (!isMatch) {
         return { verified: false, error: 'Invalid payment signature. Payment verification rejected.' };
@@ -140,8 +139,15 @@ export class RazorpayPaymentProvider implements IPaymentProvider {
       };
     }
 
-    // In test/sandbox mode without keys:
-    // Requires either a valid test signature or valid test token format
+    // Never accept mock/sandbox payment tokens in production without real credentials
+    if (process.env.NODE_ENV === 'production') {
+      return {
+        verified: false,
+        error: 'Payment gateway is not configured on this server. Live verification rejected.',
+      };
+    }
+
+    // In local dev/test mode without keys:
     const isValidTest =
       paymentId.startsWith('pay_test_') ||
       paymentId.startsWith('pay_') ||
@@ -178,16 +184,17 @@ export class RazorpayPaymentProvider implements IPaymentProvider {
         .update(rawBody)
         .digest('hex');
 
-      const isMatch = crypto.timingSafeEqual(
-        Buffer.from(expectedSignature),
-        Buffer.from(signature)
-      );
+      const expBuf = Buffer.from(expectedSignature, 'utf8');
+      const sigBuf = Buffer.from(signature, 'utf8');
+      const isMatch = expBuf.length === sigBuf.length && crypto.timingSafeEqual(expBuf, sigBuf);
 
       if (!isMatch) {
         return { verified: false, error: 'Webhook signature verification failed' };
       }
+    } else if (process.env.NODE_ENV === 'production') {
+      return { verified: false, error: 'RAZORPAY_WEBHOOK_SECRET is not configured in production.' };
     } else {
-      // In sandbox mode without webhook secret, verify test token
+      // In local dev/sandbox mode without webhook secret, verify test token
       if (signature !== 'test_webhook_signature' && !signature.startsWith('sig_test_')) {
         return { verified: false, error: 'Invalid sandbox webhook signature' };
       }

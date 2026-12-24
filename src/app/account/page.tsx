@@ -20,14 +20,31 @@ import {
   LayoutDashboard,
 } from 'lucide-react';
 import { authService } from '@/services/authService';
-import { orderService } from '@/services/orderService';
+import { apiClient } from '@/services/apiClient';
 import { User } from '@/types/auth';
-import { OrderPayload } from '@/types/order';
 import { useCart } from '@/context/CartContext';
 import { PRODUCTS } from '@/data/products';
 import { BUSINESS_RULES } from '@/types/product';
 import styles from './account.module.css';
 import AuthCard from './AuthCard';
+
+interface AccountOrderItem {
+  id: string;
+  productNameSnapshot?: string;
+  name?: string;
+  imageSnapshot?: string;
+  image?: string;
+  quantity: number;
+}
+
+interface AccountOrder {
+  id: string;
+  orderNumber: string;
+  createdAt: string;
+  orderStatus: string;
+  total: number;
+  items: AccountOrderItem[];
+}
 
 export default function AccountPage() {
   const router = useRouter();
@@ -35,7 +52,7 @@ export default function AccountPage() {
 
   const [user, setUser] = useState<User | null>(null);
   const [activeTab, setActiveTab] = useState<'orders' | 'wishlist' | 'profile'>('orders');
-  const [orders, setOrders] = useState<OrderPayload[]>([]);
+  const [orders, setOrders] = useState<AccountOrder[]>([]);
   const [loading, setLoading] = useState(true);
 
   // Profile Edit State
@@ -48,21 +65,45 @@ export default function AccountPage() {
   const [profileSaved, setProfileSaved] = useState(false);
 
   useEffect(() => {
-    const currentUser = authService.getCurrentUser();
-    setUser(currentUser);
+    let active = true;
 
-    if (currentUser) {
-      setProfileForm({
-        firstName: currentUser.firstName || '',
-        lastName: currentUser.lastName || '',
-        email: currentUser.email || '',
-        phone: currentUser.phone || '',
-      });
-      // Load user's orders (all orders placed in session/storage)
-      const allOrders = orderService.getAllOrders();
-      setOrders(allOrders);
+    async function loadAccount() {
+      try {
+        // HttpOnly session cookie is the single source of truth
+        const meRes = await apiClient.get<User>('/api/auth/me');
+        if (!active) return;
+
+        if (meRes.success && meRes.data) {
+          const verifiedUser = meRes.data;
+          setUser(verifiedUser);
+          authService.setSessionUser(verifiedUser, true);
+          setProfileForm({
+            firstName: verifiedUser.firstName || '',
+            lastName: verifiedUser.lastName || '',
+            email: verifiedUser.email || '',
+            phone: verifiedUser.phone || '',
+          });
+
+          // Fetch real orders from database API instead of browser localStorage
+          const ordersRes = await apiClient.get<AccountOrder[]>('/api/orders');
+          if (active && ordersRes.success && Array.isArray(ordersRes.data)) {
+            setOrders(ordersRes.data);
+          }
+        } else {
+          setUser(null);
+          await authService.logout();
+        }
+      } catch {
+        if (active) setUser(null);
+      } finally {
+        if (active) setLoading(false);
+      }
     }
-    setLoading(false);
+
+    loadAccount();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleLogout = () => {
@@ -243,17 +284,21 @@ export default function AccountPage() {
 
                         {/* Product Thumbnails Preview */}
                         <div className={styles.orderItemsRow}>
-                          {order.items.map((item) => (
-                            <div key={item.id} className={styles.thumbWrapper} title={`${item.name} × ${item.quantity}`}>
-                              <Image
-                                src={item.image}
-                                alt={item.name}
-                                width={54}
-                                height={54}
-                                className={styles.orderThumb}
-                              />
-                            </div>
-                          ))}
+                          {(order.items || []).map((item) => {
+                            const itemName = item.productNameSnapshot || item.name || 'Clay piece';
+                            const itemImage = item.imageSnapshot || item.image || '/images/placeholder.png';
+                            return (
+                              <div key={item.id} className={styles.thumbWrapper} title={`${itemName} × ${item.quantity}`}>
+                                <Image
+                                  src={itemImage}
+                                  alt={itemName}
+                                  width={54}
+                                  height={54}
+                                  className={styles.orderThumb}
+                                />
+                              </div>
+                            );
+                          })}
                         </div>
 
                         <div className={styles.orderCardFooter}>

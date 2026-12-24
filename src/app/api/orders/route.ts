@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSessionUser } from '@/lib/auth';
 import { calculateServerShipping } from '@/lib/shipping';
+import { createOrderSchema, getFirstZodError } from '@/lib/validation';
 import { apiSuccess, apiError } from '@/lib/response';
 
 export async function POST(req: NextRequest) {
@@ -15,35 +16,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = await req.json();
-    const { customer, shippingAddress, items, paymentMethod = 'UPI', discountCode, isSimulation = false } = body;
-
-    // Validate customer and shipping fields
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!customer?.fullName?.trim()) {
-      return apiError('Customer full name is required.', 400);
-    }
-    if (!customer?.email?.trim() || !emailRegex.test(customer.email.trim())) {
-      return apiError('A valid email address is required.', 400, 'INVALID_EMAIL');
-    }
-    const cleanPhone = (customer?.phone || '').replace(/[\s\-\(\)\+]/g, '');
-    if (!cleanPhone || cleanPhone.length < 10) {
-      return apiError('A valid 10-digit phone number is required.', 400, 'INVALID_PHONE');
+    const rawBody: unknown = await req.json();
+    const parsed = createOrderSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return apiError(getFirstZodError(parsed.error), 400, 'VALIDATION_ERROR');
     }
 
-    if (!shippingAddress?.addressLine1?.trim() || !shippingAddress?.city?.trim() || !shippingAddress?.pincode?.trim()) {
-      return apiError('Valid shipping address (street, city, pincode) is required.', 400);
-    }
-
-    // India-only shipping validation
-    const shippingCountry = (shippingAddress?.country || 'India').trim().toLowerCase();
-    if (shippingCountry !== 'india' && shippingCountry !== 'in') {
-      return apiError('Claypresso currently only ships to addresses within India.', 400, 'UNSUPPORTED_COUNTRY');
-    }
-
-    if (!items || !Array.isArray(items) || items.length === 0) {
-      return apiError('Order must contain at least one item.', 400);
-    }
+    const { customer, shippingAddress, items, paymentMethod, discountCode, isSimulation } =
+      parsed.data;
 
     // Atomic order creation inside Prisma transaction
     const createdOrder = await prisma.$transaction(async (tx) => {
@@ -211,9 +191,10 @@ export async function POST(req: NextRequest) {
     });
 
     return apiSuccess(createdOrder, 201);
-  } catch (error: any) {
-    console.error('Order creation error:', error);
-    return apiError(error.message || 'Failed to place order', 400, 'ORDER_CREATION_FAILED');
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Failed to place order';
+    console.error('Order creation error:', message);
+    return apiError(message, 400, 'ORDER_CREATION_FAILED');
   }
 }
 

@@ -111,15 +111,44 @@ class _ProductsTabState extends State<ProductsTab> {
     );
     final priceCtrl = TextEditingController(text: fullProduct?['price']?.toString() ?? '');
     final stockCtrl = TextEditingController(text: fullProduct?['stock']?.toString() ?? '10');
-    String productionType = fullProduct?['productionType']?.toString() ?? 'READY_MADE';
-    String? categoryId = _categories.isNotEmpty ? _categories.first['id']?.toString() : null;
-    if (fullProduct?['categoryId'] != null) {
-      categoryId = fullProduct!['categoryId'].toString();
-    } else if (existing?['category'] != null && _categories.isNotEmpty) {
-      final match = _categories.cast<Map<String, dynamic>>().where(
-            (c) => c['name'] == existing?['category'],
-          );
-      if (match.isNotEmpty) categoryId = match.first['id']?.toString();
+    final rawProdType = fullProduct?['productionType']?.toString() ?? 'READY_MADE';
+    String productionType =
+        const ['READY_MADE', 'MADE_TO_ORDER', 'CUSTOM'].contains(rawProdType)
+            ? rawProdType
+            : 'READY_MADE';
+
+    // Build deduplicated category options keyed by real DB id (fallback: slug/id)
+    final categoryItems = <Map<String, String>>[];
+    final seenCatKeys = <String>{};
+    for (final raw in _categories) {
+      if (raw is! Map) continue;
+      final value = (raw['dbId'] ?? raw['id'] ?? raw['slug'] ?? '').toString();
+      final name = (raw['name'] ?? '').toString();
+      if (value.isEmpty || seenCatKeys.contains(value)) continue;
+      seenCatKeys.add(value);
+      categoryItems.add({
+        'value': value,
+        'name': name,
+        'slug': (raw['slug'] ?? raw['id'] ?? '').toString(),
+      });
+    }
+
+    // Resolve initial category selection strictly against available dropdown values
+    String? categoryId;
+    final productCatDbId = fullProduct?['categoryId']?.toString();
+    final productCatName = fullProduct?['category'] is Map
+        ? (fullProduct!['category'] as Map)['name']?.toString()
+        : existing?['category']?.toString();
+    final productCatSlug = fullProduct?['category'] is Map
+        ? (fullProduct!['category'] as Map)['slug']?.toString()
+        : null;
+
+    if (categoryItems.isNotEmpty) {
+      final matched = categoryItems.where((c) =>
+          (productCatDbId != null && c['value'] == productCatDbId) ||
+          (productCatSlug != null && c['slug'] == productCatSlug) ||
+          (productCatName != null && c['name'] == productCatName));
+      categoryId = matched.isNotEmpty ? matched.first['value'] : categoryItems.first['value'];
     }
 
     bool uploadingPhoto = false;
@@ -411,14 +440,16 @@ class _ProductsTabState extends State<ProductsTab> {
                   ],
                 ),
                 const SizedBox(height: 10),
-                if (_categories.isNotEmpty)
+                if (categoryItems.isNotEmpty)
                   DropdownButtonFormField<String>(
-                    initialValue: categoryId,
+                    initialValue: categoryItems.any((c) => c['value'] == categoryId)
+                        ? categoryId
+                        : categoryItems.first['value'],
                     decoration: const InputDecoration(labelText: 'Category'),
-                    items: _categories
+                    items: categoryItems
                         .map((c) => DropdownMenuItem<String>(
-                              value: c['id']?.toString(),
-                              child: Text(c['name']?.toString() ?? ''),
+                              value: c['value'],
+                              child: Text(c['name'] ?? ''),
                             ))
                         .toList(),
                     onChanged: (v) => setSheetState(() => categoryId = v),
@@ -487,12 +518,16 @@ class _ProductsTabState extends State<ProductsTab> {
                                     return;
                                   }
                                   setSheetState(() => saving = true);
+                                  final selectedCat = categoryItems
+                                      .where((c) => c['value'] == categoryId);
                                   final payload = {
                                     'name': nameCtrl.text.trim(),
                                     'description': descCtrl.text.trim(),
                                     'price': double.tryParse(priceCtrl.text.trim()) ?? 0,
                                     'stock': int.tryParse(stockCtrl.text.trim()) ?? 0,
                                     'categoryId': categoryId,
+                                    if (selectedCat.isNotEmpty)
+                                      'categoryName': selectedCat.first['name'],
                                     'productionType': productionType,
                                     'images': imageUrls,
                                   };

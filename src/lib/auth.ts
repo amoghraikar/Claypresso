@@ -5,9 +5,29 @@ import { NextRequest } from 'next/server';
 import { prisma } from './prisma';
 
 const AUTH_COOKIE_NAME = 'claypresso_auth_token';
-const JWT_SECRET = new TextEncoder().encode(
-  process.env.AUTH_SECRET || 'claypresso-handcrafted-secure-secret-2026-bangalore-studio'
-);
+const DEV_FALLBACK_SECRET = 'claypresso-dev-only-secret-do-not-use-in-production';
+
+let cachedSecret: Uint8Array | null = null;
+
+function getJwtSecret(): Uint8Array {
+  if (cachedSecret) return cachedSecret;
+
+  const envSecret = process.env.AUTH_SECRET?.trim() || process.env.JWT_SECRET?.trim();
+  if (envSecret && envSecret.length >= 16) {
+    cachedSecret = new TextEncoder().encode(envSecret);
+    return cachedSecret;
+  }
+
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(
+      'CRITICAL: AUTH_SECRET (min 16 chars) must be set in production environment variables.'
+    );
+  }
+
+  // Only permitted in local development / unit tests
+  cachedSecret = new TextEncoder().encode(DEV_FALLBACK_SECRET);
+  return cachedSecret;
+}
 
 export interface TokenPayload {
   userId: string;
@@ -38,7 +58,7 @@ export async function signAuthToken(payload: TokenPayload): Promise<string> {
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime('7d')
-    .sign(JWT_SECRET);
+    .sign(getJwtSecret());
 }
 
 /**
@@ -46,8 +66,14 @@ export async function signAuthToken(payload: TokenPayload): Promise<string> {
  */
 export async function verifyAuthToken(token: string): Promise<TokenPayload | null> {
   try {
-    const { payload } = await jwtVerify(token, JWT_SECRET);
-    return payload as unknown as TokenPayload;
+    const { payload } = await jwtVerify(token, getJwtSecret());
+    const userId = typeof payload.userId === 'string' ? payload.userId : null;
+    const email = typeof payload.email === 'string' ? payload.email : null;
+    const role = payload.role === 'ADMIN' || payload.role === 'CUSTOMER' ? payload.role : null;
+    const name = typeof payload.name === 'string' ? payload.name : '';
+
+    if (!userId || !email || !role) return null;
+    return { userId, email, role, name };
   } catch {
     return null;
   }
@@ -99,7 +125,7 @@ export async function logAdminAudit(
   action: string,
   entity: string,
   entityId: string,
-  details?: any
+  details?: Record<string, unknown>
 ) {
   try {
     await prisma.auditLog.create({
@@ -118,4 +144,3 @@ export async function logAdminAudit(
 }
 
 export { AUTH_COOKIE_NAME };
-

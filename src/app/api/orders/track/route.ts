@@ -1,9 +1,16 @@
 import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 import { apiSuccess, apiError } from '@/lib/response';
 
 export async function POST(req: NextRequest) {
   try {
+    const clientIp = getClientIp(req);
+    const rateCheck = checkRateLimit(`track_${clientIp}`, { limit: 15, windowMs: 60_000 });
+    if (!rateCheck.allowed) {
+      return apiError('Too many tracking attempts. Please wait a minute and try again.', 429, 'RATE_LIMITED');
+    }
+
     const body = await req.json();
     const { orderNumber, contact } = body;
 
@@ -41,7 +48,10 @@ export async function POST(req: NextRequest) {
     const dbPhoneDigits = order.customerPhone.replace(/\D/g, '');
 
     const emailMatches = dbEmail === cleanContact;
-    const phoneMatches = cleanPhoneDigits.length >= 7 && dbPhoneDigits.includes(cleanPhoneDigits);
+    // Require exact last-10-digit phone match (prevents substring brute-force guessing)
+    const phoneMatches =
+      cleanPhoneDigits.length >= 10 &&
+      dbPhoneDigits.slice(-10) === cleanPhoneDigits.slice(-10);
 
     if (!emailMatches && !phoneMatches) {
       return apiError(

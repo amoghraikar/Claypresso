@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { getSessionUser } from '@/lib/auth';
 import { apiSuccess, apiError } from '@/lib/response';
 
 export async function POST(
@@ -7,6 +8,11 @@ export async function POST(
   { params }: { params: Promise<{ reference: string }> }
 ) {
   try {
+    const session = await getSessionUser(req);
+    if (!session) {
+      return apiError('Authentication required to approve a quote.', 401, 'UNAUTHORIZED');
+    }
+
     const { reference } = await params;
     const body = await req.json();
     const { quoteId } = body;
@@ -22,6 +28,13 @@ export async function POST(
 
     if (!customOrder) {
       return apiError('Custom order not found', 404);
+    }
+
+    const isOwner =
+      customOrder.userId === session.userId ||
+      customOrder.email.toLowerCase() === session.email.toLowerCase();
+    if (session.role !== 'ADMIN' && !isOwner) {
+      return apiError('Access denied. You do not own this custom order.', 403, 'FORBIDDEN');
     }
 
     const quote = customOrder.quotes.find(
