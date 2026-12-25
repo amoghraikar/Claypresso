@@ -647,8 +647,34 @@
 
 /* Responsive */
 @media (max-width: 768px) {
+  .exhibitionSection {
+    padding: 48px 0 60px;
+  }
+  .telemetryRow {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
   .orbitStage {
-    height: 440px;
+    height: 380px;
+  }
+  .wireRing {
+    width: 320px;
+    height: 320px;
+    margin-left: -160px;
+    margin-top: -160px;
+  }
+  .node {
+    width: 84px;
+    height: 84px;
+    margin-left: -42px;
+    margin-top: -42px;
+  }
+  .stageControls {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    gap: 8px;
+    flex-wrap: wrap;
   }
   .dossierCard {
     grid-template-columns: 1fr;

@@ -36,13 +36,13 @@ export default async function HomePage() {
           <div className={styles.heroGrid}>
             <div className={styles.heroContent}>
               <div className={styles.heroHeaderRow}>
-                <div className="telemetry-pill" style={{ marginRight: 8, transform: 'scale(0.95)' }}>
+                <div className={`telemetry-pill ${styles.desktopTelemetry}`}>
                   <span className="telemetry-dot" />
                   <span>BLR ATELIER // LIVE // 2026</span>
                 </div>
                 <div className={styles.heroTagline}>
-                  <Sparkles size={14} color="var(--color-warm-brown)" />
-                  <span>Handmade Clay Studio • Issue 2026</span>
+                  <Sparkles size={13} color="var(--color-warm-brown)" style={{ flexShrink: 0 }} />
+                  <span>Handmade Clay Studio • 2026</span>
                 </div>
               </div>
 

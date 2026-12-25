@@ -23,6 +23,12 @@
   overflow: visible;
 }
 
+@media (max-width: 768px) {
+  .curvedSvg {
+    min-width: 760px;
+  }
+}
+
 .ribbonPath {
   fill: none;
   stroke: var(--tape-color-peach);

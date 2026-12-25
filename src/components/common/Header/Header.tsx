@@ -99,10 +99,10 @@ export const Header: React.FC = () => {
     <header className={styles.headerWrapper}>
       {/* Subtle Trust Ribbon with Atelier Telemetry */}
       <div className={styles.announcementBar}>
-        <span style={{ fontFamily: 'ui-monospace, monospace', letterSpacing: '0.08em', fontSize: '10px' }}>
-          ✦ BLR ATELIER
+        <span className={styles.announcementDesktopOnly}>
+          ✦ BLR ATELIER • Handmade in Bangalore •{' '}
         </span>
-        {' '}• Handmade in Bangalore • <span>Free shipping across India on orders ₹500+</span>
+        <span>Free shipping across India on orders ₹500+</span>
       </div>
 
       <div className="container">
@@ -312,7 +312,7 @@ export const Header: React.FC = () => {
                 aria-label={`Open shopping cart, ${totalItems} items`}
                 data-cursor="button"
               >
-                <ShoppingBag size={18} />
+                <ShoppingBag size={17} style={{ flexShrink: 0 }} />
                 <span className="sr-only">Cart</span>
                 <span className={styles.cartCountPill}>{totalItems}</span>
               </button>

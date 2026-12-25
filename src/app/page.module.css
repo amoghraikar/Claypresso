@@ -8,7 +8,7 @@
   padding-bottom: var(--space-14);
   background: var(--color-bg-primary);
   position: relative;
-  overflow: visible;
+  overflow-x: clip;
 }
 
 .heroGrid {
@@ -18,17 +18,27 @@
   gap: var(--space-10);
 }
 
+.heroGrid > * {
+  min-width: 0;
+}
+
 .heroContent {
   display: flex;
   flex-direction: column;
   z-index: 2;
+  min-width: 0;
 }
 
 .heroHeaderRow {
   display: flex;
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 10px;
   margin-bottom: 16px;
+}
+
+.desktopTelemetry {
+  display: inline-flex;
 }
 
 .heroTagline {
@@ -738,38 +748,116 @@
 }
 
 @media (max-width: 768px) {
-  .heroGrid {
-    grid-template-columns: 1fr;
-    gap: var(--space-8);
+  .heroSection {
+    padding-top: var(--space-6);
+    padding-bottom: var(--space-10);
   }
 
-  .heroComposition {
-    max-width: 340px;
-    height: 340px;
+  .heroGrid {
+    grid-template-columns: 1fr;
+    gap: var(--space-6);
+  }
+
+  .heroHeaderRow {
+    justify-content: flex-start;
+    margin-bottom: 12px;
+  }
+
+  .desktopTelemetry {
+    display: none;
+  }
+
+  .heroTagline {
+    font-size: 10.5px;
+    padding: 5px 12px;
+    white-space: nowrap;
   }
 
   .heroHeadline {
-    font-size: var(--text-h1);
+    font-size: clamp(34px, 10vw, 44px);
+    line-height: 1.04;
+  }
+
+  .heroSupporting {
+    font-size: 14.5px;
+    margin-bottom: 20px;
+  }
+
+  .heroCtaGroup {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .heroCtaGroup > a,
+  .heroCtaGroup > button {
+    width: 100%;
+    justify-content: center;
   }
 
   .heroComposition {
-    height: 360px;
-    max-width: 360px;
+    height: min(320px, 86vw);
+    max-width: min(320px, 86vw);
   }
 
   .heroFloatingBadge {
-    padding: 6px 12px;
+    padding: 6px 10px;
   }
 
   .heroFloatingAccentCard {
-    width: 100px;
-    height: 100px;
-    bottom: 8px;
-    left: -12px;
+    width: 92px;
+    height: 92px;
+    bottom: 6px;
+    left: 0;
   }
 
   .trustList {
     justify-content: center;
+    gap: var(--space-2) var(--space-4);
+  }
+
+  .trustItem {
+    font-size: 12px;
+  }
+
+  .sectionHeader {
+    margin-bottom: var(--space-8);
+  }
+
+  .sectionTitle {
+    font-size: clamp(24px, 7vw, 32px);
+  }
+
+  .storyVisuals {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .storyImg1,
+  .storyImg2 {
+    height: 210px;
+  }
+
+  .storyImg2 {
+    margin-top: var(--space-4);
+  }
+
+  .storyHighlightBox {
+    flex-wrap: wrap;
+    gap: var(--space-4);
+  }
+
+  .customSection {
+    padding: var(--space-12) 0;
+  }
+
+  .customCard {
+    padding: var(--space-6) var(--space-4);
+  }
+
+  .customTimeline {
+    flex-wrap: wrap;
     gap: var(--space-3);
   }
 
@@ -780,14 +868,25 @@
   .span7 .catImageWrapper,
   .span5 .catImageWrapper,
   .span4 .catImageWrapper {
-    height: 200px;
+    height: 190px;
   }
 
   .ugcGrid {
     grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
   }
 
   .instagramGrid {
     grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+  }
+
+  .finalCtaSection {
+    padding: var(--space-12) 0;
+  }
+
+  .finalCtaHeadline {
+    font-size: clamp(30px, 8.5vw, 40px);
+    line-height: 1.05;
   }
 }
