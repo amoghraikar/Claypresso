@@ -88,7 +88,7 @@ export async function POST(req: NextRequest) {
     if (!needsBootstrap) {
       if (!configuredCode) {
         return apiError(
-          'Public admin sign-up is disabled. Ask an existing owner to add you in Settings, or set ADMIN_SIGNUP_CODE on the server.',
+          'New owner accounts can only be added by an existing studio owner or with a valid Studio Passcode.',
           403,
           'SIGNUP_DISABLED'
         );
@@ -97,7 +97,7 @@ export async function POST(req: NextRequest) {
       const providedCode = String(inviteCode || '').trim();
       if (!providedCode || !safeCompare(providedCode, configuredCode)) {
         return apiError(
-          'Invalid Owner Invite Code. Only authorized studio owners can create an admin account.',
+          'That Studio Passcode is incorrect. Please check and try again.',
           403,
           'INVALID_INVITE_CODE'
         );

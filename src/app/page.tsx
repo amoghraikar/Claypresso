@@ -170,194 +170,46 @@ export default async function HomePage() {
           {/* Varied Editorial Grid: 7 & 5, then three 4-spans */}
           <ScrollReveal stagger={2}>
             <div className={styles.categoryGrid}>
-            {/* 1. Charms */}
-            <Link
-              href={`/shop/${CATEGORIES[0].slug}`}
-              className={`${styles.catCard} ${styles.span7}`}
-            >
-              <div className="washi-tape washi-tape-top-left washi-tape-peach" aria-hidden="true" />
-              <div className={styles.catImageWrapper}>
-                <Image
-                  src={CATEGORIES[0].coverImage}
-                  alt={CATEGORIES[0].name}
-                  fill
-                  sizes="(max-width: 768px) 100vw, 60vw"
-                  className={styles.catImage}
-                />
-              </div>
-              <div className={styles.catContent}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span className="sticker-badge" style={{ fontSize: '10px' }}>01 / ARCHIVE</span>
-                  <span className={styles.catCount}>{CATEGORIES[0].itemCount} pieces</span>
-                </div>
-                <h3 className={styles.catName} style={{ marginTop: '4px' }}>
-                  <span>{CATEGORIES[0].name}</span>
-                  <span className={styles.catArrow} aria-hidden="true">→</span>
-                </h3>
-              </div>
-            </Link>
-
-            {/* 2. Keychain Charms */}
-            <Link
-              href={`/shop/${CATEGORIES[1].slug}`}
-              className={`${styles.catCard} ${styles.span5}`}
-            >
-              <div className="washi-tape washi-tape-top-right washi-tape-sage" aria-hidden="true" />
-              <div className={styles.catImageWrapper}>
-                <Image
-                  src={CATEGORIES[1].coverImage}
-                  alt={CATEGORIES[1].name}
-                  fill
-                  sizes="(max-width: 768px) 100vw, 40vw"
-                  className={styles.catImage}
-                />
-              </div>
-              <div className={styles.catContent}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span className="sticker-badge" style={{ fontSize: '10px' }}>02 / BESTSELLER</span>
-                  <span className={styles.catCount}>{CATEGORIES[1].itemCount} pieces</span>
-                </div>
-                <h3 className={styles.catName} style={{ marginTop: '4px' }}>
-                  <span>{CATEGORIES[1].name}</span>
-                  <span className={styles.catArrow} aria-hidden="true">→</span>
-                </h3>
-              </div>
-            </Link>
-
-            {/* 3. Mini Phone Charms */}
-            <Link
-              href={`/shop/${CATEGORIES[2].slug}`}
-              className={`${styles.catCard} ${styles.span4}`}
-            >
-              <div className="washi-tape washi-tape-top-left washi-tape-blush" aria-hidden="true" />
-              <div className={styles.catImageWrapper}>
-                <Image
-                  src={CATEGORIES[2].coverImage}
-                  alt={CATEGORIES[2].name}
-                  fill
-                  sizes="(max-width: 768px) 100vw, 33vw"
-                  className={styles.catImage}
-                />
-              </div>
-              <div className={styles.catContent}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span className="sticker-badge" style={{ fontSize: '10px' }}>03 / ESSENTIAL</span>
-                  <span className={styles.catCount}>{CATEGORIES[2].itemCount} pieces</span>
-                </div>
-                <h3 className={styles.catName} style={{ marginTop: '4px' }}>
-                  <span>{CATEGORIES[2].name}</span>
-                  <span className={styles.catArrow} aria-hidden="true">→</span>
-                </h3>
-              </div>
-            </Link>
-
-            {/* 4. Magnets */}
-            <Link
-              href={`/shop/${CATEGORIES[3].slug}`}
-              className={`${styles.catCard} ${styles.span4}`}
-            >
-              <div className="washi-tape washi-tape-top-right washi-tape-peach" aria-hidden="true" />
-              <div className={styles.catImageWrapper}>
-                <Image
-                  src={CATEGORIES[3].coverImage}
-                  alt={CATEGORIES[3].name}
-                  fill
-                  sizes="(max-width: 768px) 100vw, 33vw"
-                  className={styles.catImage}
-                />
-              </div>
-              <div className={styles.catContent}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span className="sticker-badge" style={{ fontSize: '10px' }}>04 / MAGNETS</span>
-                  <span className={styles.catCount}>{CATEGORIES[3].itemCount} pieces</span>
-                </div>
-                <h3 className={styles.catName} style={{ marginTop: '4px' }}>
-                  <span>{CATEGORIES[3].name}</span>
-                  <span className={styles.catArrow} aria-hidden="true">→</span>
-                </h3>
-              </div>
-            </Link>
-
-            {/* 5. Trays */}
-            <Link
-              href={`/shop/${CATEGORIES[4].slug}`}
-              className={`${styles.catCard} ${styles.span4}`}
-            >
-              <div className="washi-tape washi-tape-top-left washi-tape-sage" aria-hidden="true" />
-              <div className={styles.catImageWrapper}>
-                <Image
-                  src={CATEGORIES[4].coverImage}
-                  alt={CATEGORIES[4].name}
-                  fill
-                  sizes="(max-width: 768px) 100vw, 33vw"
-                  className={styles.catImage}
-                />
-              </div>
-              <div className={styles.catContent}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span className="sticker-badge" style={{ fontSize: '10px' }}>05 / CERAMIC</span>
-                  <span className={styles.catCount}>{CATEGORIES[4].itemCount} pieces</span>
-                </div>
-                <h3 className={styles.catName} style={{ marginTop: '4px' }}>
-                  <span>{CATEGORIES[4].name}</span>
-                  <span className={styles.catArrow} aria-hidden="true">→</span>
-                </h3>
-              </div>
-            </Link>
-
-            {/* 6. Badges */}
-            <Link
-              href={`/shop/${CATEGORIES[5].slug}`}
-              className={`${styles.catCard} ${styles.span7}`}
-            >
-              <div className="washi-tape washi-tape-top-left washi-tape-blush" aria-hidden="true" />
-              <div className={styles.catImageWrapper}>
-                <Image
-                  src={CATEGORIES[5].coverImage}
-                  alt={CATEGORIES[5].name}
-                  fill
-                  sizes="(max-width: 768px) 100vw, 60vw"
-                  className={styles.catImage}
-                />
-              </div>
-              <div className={styles.catContent}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span className="sticker-badge" style={{ fontSize: '10px' }}>06 / PIN BADGES</span>
-                  <span className={styles.catCount}>{CATEGORIES[5].itemCount} pieces</span>
-                </div>
-                <h3 className={styles.catName} style={{ marginTop: '4px' }}>
-                  <span>{CATEGORIES[5].name}</span>
-                  <span className={styles.catArrow} aria-hidden="true">→</span>
-                </h3>
-              </div>
-            </Link>
-
-            {/* 7. Hair Pins */}
-            <Link
-              href={`/shop/${CATEGORIES[6].slug}`}
-              className={`${styles.catCard} ${styles.span5}`}
-            >
-              <div className="washi-tape washi-tape-top-right washi-tape-peach" aria-hidden="true" />
-              <div className={styles.catImageWrapper}>
-                <Image
-                  src={CATEGORIES[6].coverImage}
-                  alt={CATEGORIES[6].name}
-                  fill
-                  sizes="(max-width: 768px) 100vw, 40vw"
-                  className={styles.catImage}
-                />
-              </div>
-              <div className={styles.catContent}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span className="sticker-badge" style={{ fontSize: '10px' }}>07 / HAIR ACCESSORIES</span>
-                  <span className={styles.catCount}>{CATEGORIES[6].itemCount} pieces</span>
-                </div>
-                <h3 className={styles.catName} style={{ marginTop: '4px' }}>
-                  <span>{CATEGORIES[6].name}</span>
-                  <span className={styles.catArrow} aria-hidden="true">→</span>
-                </h3>
-              </div>
-            </Link>
+            {[
+              { span: styles.span7, tape: 'washi-tape-top-left washi-tape-peach', badge: '01 / ARCHIVE', sizes: '(max-width: 768px) 100vw, 60vw' },
+              { span: styles.span5, tape: 'washi-tape-top-right washi-tape-sage', badge: '02 / BESTSELLER', sizes: '(max-width: 768px) 100vw, 40vw' },
+              { span: styles.span4, tape: 'washi-tape-top-left washi-tape-blush', badge: '03 / ESSENTIAL', sizes: '(max-width: 768px) 100vw, 33vw' },
+              { span: styles.span4, tape: 'washi-tape-top-right washi-tape-peach', badge: '04 / MAGNETS', sizes: '(max-width: 768px) 100vw, 33vw' },
+              { span: styles.span4, tape: 'washi-tape-top-left washi-tape-sage', badge: '05 / CERAMIC', sizes: '(max-width: 768px) 100vw, 33vw' },
+              { span: styles.span7, tape: 'washi-tape-top-left washi-tape-blush', badge: '06 / PIN BADGES', sizes: '(max-width: 768px) 100vw, 60vw' },
+              { span: styles.span5, tape: 'washi-tape-top-right washi-tape-peach', badge: '07 / HAIR ACCESSORIES', sizes: '(max-width: 768px) 100vw, 40vw' },
+            ].map((slot, idx) => {
+              const cat = CATEGORIES[idx];
+              if (!cat) return null;
+              return (
+                <Link
+                  key={cat.slug}
+                  href={`/shop/${cat.slug}`}
+                  className={`${styles.catCard} ${slot.span}`}
+                >
+                  <div className={`washi-tape ${slot.tape}`} aria-hidden="true" />
+                  <div className={styles.catImageWrapper}>
+                    <Image
+                      src={cat.coverImage}
+                      alt={cat.name}
+                      fill
+                      sizes={slot.sizes}
+                      className={styles.catImage}
+                    />
+                  </div>
+                  <div className={styles.catContent}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span className="sticker-badge" style={{ fontSize: '10px' }}>{slot.badge}</span>
+                      <span className={styles.catCount}>{cat.itemCount} pieces</span>
+                    </div>
+                    <h3 className={styles.catName} style={{ marginTop: '4px' }}>
+                      <span>{cat.name}</span>
+                      <span className={styles.catArrow} aria-hidden="true">→</span>
+                    </h3>
+                  </div>
+                </Link>
+              );
+            })}
             </div>
           </ScrollReveal>
         </div>

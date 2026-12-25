@@ -57,6 +57,7 @@ export async function GET(req: NextRequest) {
       productionType: p.productionType,
       stock: p.stock,
       status: p.status,
+      badges: p.badges || '',
       image: p.images[0]?.url || '/images/placeholder.png',
       variantCount: p.variants.length,
       createdAt: p.createdAt,

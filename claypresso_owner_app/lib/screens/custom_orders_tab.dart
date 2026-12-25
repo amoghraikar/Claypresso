@@ -12,6 +12,7 @@ class CustomOrdersTab extends StatefulWidget {
 
 class _CustomOrdersTabState extends State<CustomOrdersTab> {
   bool _loading = true;
+  bool _sheetOpen = false;
   String? _error;
   List<dynamic> _requests = [];
 
@@ -42,6 +43,16 @@ class _CustomOrdersTabState extends State<CustomOrdersTab> {
   }
 
   Future<void> _openQuoteSheet(Map<String, dynamic> req) async {
+    if (_sheetOpen) return;
+    _sheetOpen = true;
+    try {
+      await _showQuoteSheet(req);
+    } finally {
+      _sheetOpen = false;
+    }
+  }
+
+  Future<void> _showQuoteSheet(Map<String, dynamic> req) async {
     final priceCtrl = TextEditingController();
     final daysCtrl = TextEditingController(text: '14');
     final notesCtrl = TextEditingController(

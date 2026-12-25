@@ -1,15 +1,15 @@
 import { prisma } from '@/lib/prisma';
-import { Product, CategoryInfo, ProductCategory, ProductCollectionId } from '@/types/product';
-import { PRODUCTS, CATEGORIES } from '@/data/products';
+import { Product, CategoryInfo, ProductCategory } from '@/types/product';
 import { ProductFilterParams, PaginatedProductsResult, CollectionInfo } from './productService';
 
 /**
  * Format raw Prisma Product record into the frontend Product interface.
  */
 export function formatPrismaProduct(p: any): Product {
-  const images = p.images && p.images.length > 0 
-    ? p.images.map((img: any) => img.url) 
-    : ['/images/placeholder.png'];
+  const images =
+    p.images && p.images.length > 0
+      ? p.images.map((img: any) => img.url)
+      : ['/images/placeholder.png'];
 
   return {
     id: p.id,
@@ -23,52 +23,57 @@ export function formatPrismaProduct(p: any): Product {
     images,
     secondaryImage: images.length > 1 ? images[1] : undefined,
     stock: p.stock,
-    variants: p.variants?.map((v: any) => ({
-      id: v.id,
-      name: v.name,
-      sku: v.sku || undefined,
-      priceDelta: v.priceAdjustment || 0,
-      stock: v.stock,
-    })) || [],
+    variants:
+      p.variants?.map((v: any) => ({
+        id: v.id,
+        name: v.name,
+        sku: v.sku || undefined,
+        priceDelta: v.priceAdjustment || 0,
+        stock: v.stock,
+      })) || [],
     material: p.material || 'Polymer Clay, Nickel-Free Hardware',
     dimensions: p.dimensions || '2.5cm x 2.0cm',
     productionType: (p.productionType || 'READY_MADE') as any,
     productionTime: p.productionTime || 'Ready to ship',
     customizable: p.customizable || false,
     status: (p.status || (p.stock <= 0 ? 'OUT_OF_STOCK' : 'IN_STOCK')) as any,
-    badges: p.badges ? p.badges.split(',').map((b: string) => b.trim()).filter(Boolean) : [],
+    badges: p.badges
+      ? p.badges
+          .split(',')
+          .map((b: string) => b.trim())
+          .filter(Boolean)
+      : [],
     weightGrams: p.weightGrams || 50,
   };
 }
 
 /**
  * Server-side direct database query for products.
- * Seamlessly integrates live database products into Server Components.
+ * Always reflects the live PostgreSQL catalog — never substitutes demo/static products.
  */
-export async function getDbProducts(params: ProductFilterParams = {}): Promise<PaginatedProductsResult> {
-  try {
-    const {
-      category,
-      collection,
-      price,
-      availability,
-      productType,
-      sort = 'featured',
-      query,
-      page = 1,
-      limit = 12,
-    } = params;
+export async function getDbProducts(
+  params: ProductFilterParams = {}
+): Promise<PaginatedProductsResult> {
+  const {
+    category,
+    collection,
+    price,
+    availability,
+    productType,
+    sort = 'featured',
+    query,
+    page = 1,
+    limit = 12,
+  } = params;
 
+  try {
     const skip = (page - 1) * limit;
     const where: any = {};
 
     // 1. Category Filter
     if (category && category !== 'all') {
       where.category = {
-        OR: [
-          { slug: { equals: category } },
-          { name: { equals: category } },
-        ],
+        OR: [{ slug: { equals: category } }, { name: { equals: category } }],
       };
     }
 
@@ -127,9 +132,9 @@ export async function getDbProducts(params: ProductFilterParams = {}): Promise<P
     if (query && query.trim()) {
       const q = query.trim();
       where.OR = [
-        { name: { contains: q } },
-        { description: { contains: q } },
-        { category: { name: { contains: q } } },
+        { name: { contains: q, mode: 'insensitive' } },
+        { description: { contains: q, mode: 'insensitive' } },
+        { category: { name: { contains: q, mode: 'insensitive' } } },
       ];
     }
 
@@ -160,54 +165,27 @@ export async function getDbProducts(params: ProductFilterParams = {}): Promise<P
       }),
     ]);
 
-    if (totalCount > 0 || Object.keys(where).length > 0) {
-      const products = rawProducts.map(formatPrismaProduct);
-      const totalPages = Math.ceil(totalCount / limit);
-      return {
-        products,
-        totalCount,
-        page,
-        limit,
-        totalPages,
-        hasMore: page < totalPages,
-      };
-    }
+    const products = rawProducts.map(formatPrismaProduct);
+    const totalPages = Math.ceil(totalCount / limit);
+    return {
+      products,
+      totalCount,
+      page,
+      limit,
+      totalPages,
+      hasMore: page < totalPages,
+    };
   } catch (error) {
-    console.warn('[getDbProducts] Database query error, falling back to local dataset:', error);
+    console.error('[getDbProducts] Database query failed:', error);
+    return {
+      products: [],
+      totalCount: 0,
+      page,
+      limit,
+      totalPages: 0,
+      hasMore: false,
+    };
   }
-
-  // Graceful fallback to static PRODUCTS if DB is initializing or empty
-  let filtered = [...PRODUCTS];
-  const { category, collection, query, page = 1, limit = 12 } = params;
-
-  if (query && query.trim()) {
-    const q = query.trim().toLowerCase();
-    filtered = filtered.filter((p) => p.name.toLowerCase().includes(q) || p.category.toLowerCase().includes(q));
-  }
-  if (category && category !== 'all') {
-    filtered = filtered.filter((p) => p.category.toLowerCase() === category.toLowerCase() || p.category.toLowerCase().replace(/\s+/g, '-') === category.toLowerCase());
-  }
-  if (collection) {
-    const col = collection.toLowerCase();
-    if (col === 'bestsellers' || col === 'bestseller') {
-      filtered = filtered.filter((p) => p.badges.includes('bestseller'));
-    } else if (col === 'new-arrivals' || col === 'new') {
-      filtered = filtered.filter((p) => p.badges.includes('new'));
-    }
-  }
-
-  const totalCount = filtered.length;
-  const startIndex = (page - 1) * limit;
-  const paginated = filtered.slice(startIndex, startIndex + limit);
-
-  return {
-    products: paginated,
-    totalCount,
-    page,
-    limit,
-    totalPages: Math.ceil(totalCount / limit),
-    hasMore: startIndex + limit < totalCount,
-  };
 }
 
 /**
@@ -224,15 +202,11 @@ export async function getDbProductBySlug(slug: string): Promise<Product | undefi
       },
     });
 
-    if (p) {
-      return formatPrismaProduct(p);
-    }
+    return p ? formatPrismaProduct(p) : undefined;
   } catch (error) {
-    console.warn(`[getDbProductBySlug] DB query error for slug "${slug}":`, error);
+    console.error(`[getDbProductBySlug] DB query error for slug "${slug}":`, error);
+    return undefined;
   }
-
-  // Fallback to static PRODUCTS
-  return PRODUCTS.find((p) => p.slug === slug);
 }
 
 /**
@@ -250,25 +224,18 @@ export async function getDbCategories(): Promise<CategoryInfo[]> {
       },
     });
 
-    if (dbCategories.length > 0) {
-      return dbCategories.map((c) => ({
-        id: c.id,
-        name: c.name as ProductCategory,
-        slug: c.slug,
-        description: c.description || '',
-        coverImage: c.image || '/images/products/puzzle-couple-keychain-sq.jpg',
-        itemCount: c._count.products,
-      }));
-    }
+    return dbCategories.map((c) => ({
+      id: c.id,
+      name: c.name as ProductCategory,
+      slug: c.slug,
+      description: c.description || '',
+      coverImage: c.image || '/images/products/puzzle-couple-keychain-sq.jpg',
+      itemCount: c._count.products,
+    }));
   } catch (error) {
-    console.warn('[getDbCategories] DB query error:', error);
+    console.error('[getDbCategories] DB query error:', error);
+    return [];
   }
-
-  // Fallback to static CATEGORIES
-  return CATEGORIES.map((cat) => ({
-    ...cat,
-    itemCount: PRODUCTS.filter((p) => p.category === cat.name).length,
-  }));
 }
 
 /**
@@ -278,10 +245,7 @@ export async function getDbCategoryBySlug(slug: string): Promise<CategoryInfo | 
   try {
     const c = await prisma.category.findFirst({
       where: {
-        OR: [
-          { slug },
-          { name: { equals: slug } },
-        ],
+        OR: [{ slug }, { name: { equals: slug } }],
       },
       include: {
         _count: {
@@ -290,26 +254,19 @@ export async function getDbCategoryBySlug(slug: string): Promise<CategoryInfo | 
       },
     });
 
-    if (c) {
-      return {
-        id: c.id,
-        name: c.name as ProductCategory,
-        slug: c.slug,
-        description: c.description || '',
-        coverImage: c.image || '/images/products/puzzle-couple-keychain-sq.jpg',
-        itemCount: c._count.products,
-      };
-    }
+    if (!c) return undefined;
+    return {
+      id: c.id,
+      name: c.name as ProductCategory,
+      slug: c.slug,
+      description: c.description || '',
+      coverImage: c.image || '/images/products/puzzle-couple-keychain-sq.jpg',
+      itemCount: c._count.products,
+    };
   } catch (error) {
-    console.warn(`[getDbCategoryBySlug] DB query error for slug "${slug}":`, error);
+    console.error(`[getDbCategoryBySlug] DB query error for slug "${slug}":`, error);
+    return undefined;
   }
-
-  const cat = CATEGORIES.find((c) => c.slug === slug);
-  if (!cat) return undefined;
-  return {
-    ...cat,
-    itemCount: PRODUCTS.filter((p) => p.category === cat.name).length,
-  };
 }
 
 /**
@@ -317,67 +274,34 @@ export async function getDbCategoryBySlug(slug: string): Promise<CategoryInfo | 
  */
 export async function getDbCollections(): Promise<CollectionInfo[]> {
   try {
-    const [bestsellersCount, newArrivalsCount, under100Count, under250Count, under500Count] = await Promise.all([
-      prisma.product.count({ where: { badges: { contains: 'bestseller' } } }),
-      prisma.product.count({ where: { badges: { contains: 'new' } } }),
-      prisma.product.count({ where: { price: { lte: 100 } } }),
-      prisma.product.count({ where: { price: { lte: 250 } } }),
-      prisma.product.count({ where: { price: { lte: 500 } } }),
-    ]);
+    const [bestsellersCount, newArrivalsCount, under100Count, under250Count, under500Count] =
+      await Promise.all([
+        prisma.product.count({ where: { badges: { contains: 'bestseller' } } }),
+        prisma.product.count({ where: { badges: { contains: 'new' } } }),
+        prisma.product.count({ where: { price: { lte: 100 } } }),
+        prisma.product.count({ where: { price: { lte: 250 } } }),
+        prisma.product.count({ where: { price: { lte: 500 } } }),
+      ]);
 
     return [
-      {
-        id: 'new-arrivals',
-        name: 'New Arrivals',
-        description: 'Fresh from the clay table.',
-        itemCount: newArrivalsCount,
-      },
-      {
-        id: 'bestsellers',
-        name: 'Bestsellers',
-        description: 'Our most-loved pieces.',
-        itemCount: bestsellersCount,
-      },
-      {
-        id: 'gifts',
-        name: 'Gifts',
-        description: 'Pairs and keepsakes made to be shared.',
-        itemCount: bestsellersCount,
-      },
-      {
-        id: 'under-100',
-        name: 'Under ₹100',
-        description: 'Tiny pocket treasures.',
-        itemCount: under100Count,
-      },
-      {
-        id: 'under-250',
-        name: 'Under ₹250',
-        description: 'Affordable tactile accents.',
-        itemCount: under250Count,
-      },
-      {
-        id: 'under-500',
-        name: 'Under ₹500',
-        description: 'Everyday companions.',
-        itemCount: under500Count,
-      },
+      { id: 'new-arrivals', name: 'New Arrivals', description: 'Fresh from the clay table.', itemCount: newArrivalsCount },
+      { id: 'bestsellers', name: 'Bestsellers', description: 'Our most-loved pieces.', itemCount: bestsellersCount },
+      { id: 'gifts', name: 'Gifts', description: 'Pairs and keepsakes made to be shared.', itemCount: bestsellersCount },
+      { id: 'under-100', name: 'Under ₹100', description: 'Tiny pocket treasures.', itemCount: under100Count },
+      { id: 'under-250', name: 'Under ₹250', description: 'Affordable tactile accents.', itemCount: under250Count },
+      { id: 'under-500', name: 'Under ₹500', description: 'Everyday companions.', itemCount: under500Count },
     ];
   } catch (error) {
-    console.warn('[getDbCollections] DB query error:', error);
+    console.error('[getDbCollections] DB query error:', error);
+    return [
+      { id: 'new-arrivals', name: 'New Arrivals', description: 'Fresh from the clay table.', itemCount: 0 },
+      { id: 'bestsellers', name: 'Bestsellers', description: 'Our most-loved pieces.', itemCount: 0 },
+      { id: 'gifts', name: 'Gifts', description: 'Pairs and keepsakes made to be shared.', itemCount: 0 },
+      { id: 'under-100', name: 'Under ₹100', description: 'Tiny pocket treasures.', itemCount: 0 },
+      { id: 'under-250', name: 'Under ₹250', description: 'Affordable tactile accents.', itemCount: 0 },
+      { id: 'under-500', name: 'Under ₹500', description: 'Everyday companions.', itemCount: 0 },
+    ];
   }
-
-  const bestsellersCount = PRODUCTS.filter((p) => p.badges.includes('bestseller')).length;
-  const newArrivalsCount = PRODUCTS.filter((p) => p.badges.includes('new')).length;
-
-  return [
-    { id: 'new-arrivals', name: 'New Arrivals', description: 'Fresh from the clay table.', itemCount: newArrivalsCount },
-    { id: 'bestsellers', name: 'Bestsellers', description: 'Our most-loved pieces.', itemCount: bestsellersCount },
-    { id: 'gifts', name: 'Gifts', description: 'Pairs and keepsakes made to be shared.', itemCount: bestsellersCount },
-    { id: 'under-100', name: 'Under ₹100', description: 'Tiny pocket treasures.', itemCount: 0 },
-    { id: 'under-250', name: 'Under ₹250', description: 'Affordable tactile accents.', itemCount: 0 },
-    { id: 'under-500', name: 'Under ₹500', description: 'Everyday companions.', itemCount: 0 },
-  ];
 }
 
 /**
@@ -398,13 +322,9 @@ export async function getDbRelatedProducts(product: Product, limit: number = 4):
       },
     });
 
-    if (raw.length > 0) {
-      return raw.map(formatPrismaProduct);
-    }
+    return raw.map(formatPrismaProduct);
   } catch (error) {
-    console.warn('[getDbRelatedProducts] DB query error:', error);
+    console.error('[getDbRelatedProducts] DB query error:', error);
+    return [];
   }
-
-  const others = PRODUCTS.filter((p) => p.id !== product.id && p.slug !== product.slug);
-  return others.slice(0, limit);
 }

@@ -108,6 +108,13 @@ export async function PATCH(
       }
     }
 
+    const markingPaidNow =
+      paymentStatus === 'PAID' && currentOrder.paymentStatus !== 'PAID';
+
+    // Determine effective orderStatus: auto-advance PENDING -> PROCESSING on Mark Paid
+    const nextOrderStatus =
+      orderStatus || (markingPaidNow && currentOrder.orderStatus === 'PENDING' ? 'PROCESSING' : undefined);
+
     // Prepare fulfillment updates
     const { generateTrackingUrl } = await import('@/lib/shipping');
     const { notificationService } = await import('@/lib/notifications');
@@ -117,21 +124,88 @@ export async function PATCH(
       trackingUrl = generateTrackingUrl(courier, trackingNumber);
     }
 
-    const updated = await prisma.order.update({
-      where: { id: currentOrder.id },
-      data: {
-        orderStatus: orderStatus || undefined,
-        paymentStatus: paymentStatus || undefined,
-        courier: courier || undefined,
-        trackingNumber: trackingNumber || undefined,
-        trackingUrl: trackingUrl || undefined,
-        shippedAt: orderStatus === 'SHIPPED' && !currentOrder.shippedAt ? new Date() : undefined,
-        deliveredAt: orderStatus === 'DELIVERED' && !currentOrder.deliveredAt ? new Date() : undefined,
-      },
+    const updated = await prisma.$transaction(async (tx) => {
+      // If marking a Direct UPI order PAID for the first time, atomically deduct stock
+      if (markingPaidNow) {
+        for (const item of currentOrder.items) {
+          if (item.variantId) {
+            const variant = await tx.productVariant.findUnique({ where: { id: item.variantId } });
+            if (variant) {
+              await tx.productVariant.update({
+                where: { id: item.variantId },
+                data: { stock: Math.max(0, variant.stock - item.quantity) },
+              });
+            }
+          }
+          if (item.productId) {
+            const product = await tx.product.findUnique({ where: { id: item.productId } });
+            if (product) {
+              const nextStock = Math.max(0, product.stock - item.quantity);
+              const nextStatus =
+                nextStock <= 0 ? 'OUT_OF_STOCK' : nextStock <= 3 ? 'LOW_STOCK' : 'IN_STOCK';
+              await tx.product.update({
+                where: { id: item.productId },
+                data: { stock: nextStock, status: nextStatus },
+              });
+            }
+          }
+        }
+
+        const existingPayment = await tx.payment.findFirst({
+          where: { orderId: currentOrder.id },
+          orderBy: { createdAt: 'desc' },
+        });
+        if (existingPayment) {
+          await tx.payment.update({
+            where: { id: existingPayment.id },
+            data: {
+              status: 'PAID',
+              metadata: JSON.stringify({
+                confirmedBy: admin.email,
+                confirmedAt: new Date().toISOString(),
+                method: 'DIRECT_UPI',
+              }),
+            },
+          });
+        } else {
+          await tx.payment.create({
+            data: {
+              orderId: currentOrder.id,
+              provider: 'DIRECT_UPI',
+              amount: currentOrder.total,
+              currency: 'INR',
+              status: 'PAID',
+              metadata: JSON.stringify({
+                confirmedBy: admin.email,
+                confirmedAt: new Date().toISOString(),
+              }),
+            },
+          });
+        }
+      }
+
+      return tx.order.update({
+        where: { id: currentOrder.id },
+        data: {
+          orderStatus: nextOrderStatus,
+          paymentStatus: paymentStatus || undefined,
+          courier: courier || undefined,
+          trackingNumber: trackingNumber || undefined,
+          trackingUrl: trackingUrl || undefined,
+          shippedAt:
+            nextOrderStatus === 'SHIPPED' && !currentOrder.shippedAt ? new Date() : undefined,
+          deliveredAt:
+            nextOrderStatus === 'DELIVERED' && !currentOrder.deliveredAt ? new Date() : undefined,
+        },
+      });
     });
 
+    if (markingPaidNow) {
+      notificationService.notifyPaymentConfirmed(updated);
+    }
+
     // If order just moved to SHIPPED, trigger shipment notification
-    if (orderStatus === 'SHIPPED' && (trackingNumber || currentOrder.trackingNumber)) {
+    if (nextOrderStatus === 'SHIPPED' && (trackingNumber || currentOrder.trackingNumber)) {
       notificationService.notifyOrderShipped(updated, {
         courier: courier || currentOrder.courier || 'India Post',
         trackingNumber: trackingNumber || currentOrder.trackingNumber || '',
@@ -142,7 +216,7 @@ export async function PATCH(
     // Write to audit log
     await logAdminAudit(admin, 'UPDATE_ORDER_STATUS', 'Order', currentOrder.id, {
       fromStatus: currentOrder.orderStatus,
-      toStatus: orderStatus || currentOrder.orderStatus,
+      toStatus: nextOrderStatus || currentOrder.orderStatus,
       paymentStatus: paymentStatus || currentOrder.paymentStatus,
       courier,
       trackingNumber,

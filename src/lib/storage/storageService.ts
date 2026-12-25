@@ -1,6 +1,7 @@
 import fs from 'fs/promises';
 import path from 'path';
 import crypto from 'crypto';
+import { prisma } from '../prisma';
 
 export interface UploadFileOptions {
   buffer: Buffer;
@@ -27,7 +28,11 @@ const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
 
 export class StorageService {
   private get storageDriver(): string {
-    return process.env.STORAGE_DRIVER || 'local';
+    if (process.env.STORAGE_DRIVER) {
+      return process.env.STORAGE_DRIVER.toLowerCase();
+    }
+    // Vercel serverless filesystem (/var/task) is read-only — persist in Postgres by default
+    return process.env.VERCEL ? 'db' : 'local';
   }
 
   /**
@@ -128,11 +133,31 @@ export class StorageService {
 
     if (this.storageDriver === 's3') {
       throw new Error(
-        'S3 storage driver is not implemented yet. Configure local storage (STORAGE_DRIVER=local) or implement the S3/R2 SDK upload adapter before enabling s3.'
+        'S3 storage driver is not implemented yet. Configure database storage (STORAGE_DRIVER=db), local storage (STORAGE_DRIVER=local), or implement the S3/R2 SDK upload adapter before enabling s3.'
       );
     }
 
-    // Default Production Local Disk Adapter
+    if (this.storageDriver === 'db') {
+      const asset = await prisma.mediaAsset.create({
+        data: {
+          filename: uniqueName,
+          folder,
+          mimeType,
+          size: buffer.length,
+          data: Uint8Array.from(buffer),
+        },
+        select: { id: true },
+      });
+
+      return {
+        url: `/api/media/${asset.id}`,
+        filename: uniqueName,
+        size: buffer.length,
+        mimeType,
+      };
+    }
+
+    // Local Disk Adapter (for local development only)
     const uploadDir = path.join(process.cwd(), 'public', 'uploads', folder);
     await fs.mkdir(uploadDir, { recursive: true });
 
@@ -152,7 +177,20 @@ export class StorageService {
    * Deletes a file from storage by its relative or public URL.
    */
   public async delete(url: string): Promise<boolean> {
-    if (!url || !url.startsWith('/uploads/')) return false;
+    if (!url) return false;
+
+    if (url.startsWith('/api/media/')) {
+      const id = url.slice('/api/media/'.length).split('?')[0].trim();
+      if (!id) return false;
+      try {
+        await prisma.mediaAsset.delete({ where: { id } });
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    if (!url.startsWith('/uploads/')) return false;
 
     try {
       const cleanPath = url.replace(/^\/+/, '');

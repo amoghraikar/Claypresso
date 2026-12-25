@@ -79,13 +79,22 @@
 /* Badges Container */
 .badges {
   position: absolute;
-  top: var(--space-3);
-  left: var(--space-3);
+  top: var(--space-2);
+  left: var(--space-2);
+  right: 48px;
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: var(--space-1);
   z-index: 3;
   pointer-events: none;
+}
+
+.badges > * {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Wishlist Button */
@@ -314,6 +323,8 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   margin-top: auto;
   padding-top: var(--space-2);
   border-top: 1px solid var(--color-border-subtle);
@@ -384,15 +395,35 @@
 /* Mobile Adjustments (Touch-Friendly, No Hover Required) */
 @media (max-width: 768px) {
   .details {
-    padding: var(--space-3);
+    padding: 10px 10px 12px;
   }
 
   .title {
-    font-size: var(--text-body-sm);
+    font-size: 13px;
+    line-height: 1.25;
+  }
+
+  .metaRow {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
   }
 
   .price {
-    font-size: var(--text-body-sm);
+    font-size: 14px;
+  }
+
+  .productionNote,
+  .lowStockNote,
+  .outOfStockNote {
+    font-size: 11px;
+  }
+
+  .wishlistBtn {
+    top: 8px;
+    right: 8px;
+    width: 30px;
+    height: 30px;
   }
 
   .quickAddBar {
@@ -401,7 +432,7 @@
 
   .card:hover {
     transform: none;
-    box-shadow: none;
+    box-shadow: var(--shadow-clay-card);
   }
 }
 

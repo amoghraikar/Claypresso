@@ -15,9 +15,11 @@ class _ProductsTabState extends State<ProductsTab> {
   final _searchCtrl = TextEditingController();
   final _picker = ImagePicker();
   bool _loading = true;
+  bool _sheetOpen = false;
   String? _error;
   List<dynamic> _products = [];
   List<dynamic> _categories = [];
+  String _selectedCategoryFilter = 'all';
 
   @override
   void initState() {
@@ -37,12 +39,19 @@ class _ProductsTabState extends State<ProductsTab> {
       _error = null;
     });
     final results = await Future.wait([
-      ApiService.instance.getProducts(search: _searchCtrl.text),
+      ApiService.instance.getProducts(
+        search: _searchCtrl.text,
+        category: _selectedCategoryFilter,
+      ),
       ApiService.instance.getCategories(),
     ]);
     if (!mounted) return;
     final prodRes = results[0];
     final catRes = results[1];
+
+    if (catRes.success && catRes.data is List) {
+      _categories = catRes.data as List<dynamic>;
+    }
 
     if (prodRes.success) {
       final data = prodRes.data;
@@ -51,9 +60,6 @@ class _ProductsTabState extends State<ProductsTab> {
           : (data is List ? data : []);
       setState(() {
         _products = list;
-        if (catRes.success && catRes.data is List) {
-          _categories = catRes.data as List<dynamic>;
-        }
         _loading = false;
       });
     } else {
@@ -68,41 +74,77 @@ class _ProductsTabState extends State<ProductsTab> {
     final current = (product['stock'] as num?)?.toInt() ?? 0;
     final next = current + delta;
     if (next < 0) return;
+
+    // Optimistic UI update — feels 0ms instant!
+    setState(() => product['stock'] = next);
     final res = await ApiService.instance.adjustStock(product['id'].toString(), next);
     if (!mounted) return;
-    if (res.success) {
-      await _load();
-    } else {
+    if (!res.success) {
+      setState(() => product['stock'] = current);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(res.error ?? 'Could not update stock')),
       );
     }
   }
 
+  List<String> _parseBadges(dynamic raw) {
+    if (raw == null) return [];
+    return raw
+        .toString()
+        .split(',')
+        .map((b) => b.trim().toLowerCase())
+        .where((b) => b.isNotEmpty)
+        .toList();
+  }
+
+  Future<void> _toggleBestseller(Map<String, dynamic> product) async {
+    final previousBadges = product['badges'];
+    final badges = _parseBadges(previousBadges);
+    final isCurrentlyBest = badges.contains('bestseller');
+    if (isCurrentlyBest) {
+      badges.removeWhere((b) => b == 'bestseller');
+    } else {
+      badges.add('bestseller');
+    }
+    final nextBadges = badges.join(',');
+
+    // Optimistic UI toggle — star flips instantly!
+    setState(() => product['badges'] = nextBadges);
+
+    final res = await ApiService.instance.updateProduct(
+      product['id'].toString(),
+      {'badges': nextBadges},
+    );
+    if (!mounted) return;
+    if (!res.success) {
+      setState(() => product['badges'] = previousBadges);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(res.error ?? 'Could not update bestseller status')),
+      );
+    }
+  }
+
   Future<void> _openProductForm({Map<String, dynamic>? existing}) async {
-    Map<String, dynamic>? fullProduct = existing;
+    // Prevent double-taps from stacking two identical sheets
+    if (_sheetOpen) return;
+    _sheetOpen = true;
+    try {
+      await _showProductFormSheet(existing: existing);
+    } finally {
+      _sheetOpen = false;
+    }
+  }
+
+  Future<void> _showProductFormSheet({Map<String, dynamic>? existing}) async {
+    final Map<String, dynamic>? fullProduct = existing;
     final List<String> imageUrls = [];
 
-    // Fetch full product details on edit so ALL images & real description load
-    if (existing != null) {
-      final detailRes =
-          await ApiService.instance.getProductDetail(existing['id'].toString());
-      if (!mounted) return;
-      if (detailRes.success && detailRes.data is Map<String, dynamic>) {
-        fullProduct = detailRes.data as Map<String, dynamic>;
-        final rawImages = fullProduct['images'];
-        if (rawImages is List) {
-          for (final img in rawImages) {
-            if (img is Map && img['url'] != null) {
-              imageUrls.add(img['url'].toString());
-            } else if (img is String && img.isNotEmpty) {
-              imageUrls.add(img);
-            }
-          }
-        }
-      } else if (existing['image'] != null && existing['image'].toString().isNotEmpty) {
-        imageUrls.add(existing['image'].toString());
-      }
+    // Pre-seed cover photo immediately so the sheet opens in 0ms!
+    if (existing != null &&
+        existing['image'] != null &&
+        existing['image'].toString().isNotEmpty &&
+        existing['image'].toString() != '/images/placeholder.png') {
+      imageUrls.add(existing['image'].toString());
     }
 
     final nameCtrl = TextEditingController(text: fullProduct?['name']?.toString() ?? '');
@@ -116,22 +158,39 @@ class _ProductsTabState extends State<ProductsTab> {
         const ['READY_MADE', 'MADE_TO_ORDER', 'CUSTOM'].contains(rawProdType)
             ? rawProdType
             : 'READY_MADE';
+    bool loadingDetails = existing != null;
+    bool detailsStarted = false;
+
+    // Always ensure categories are loaded before opening the form
+    if (_categories.isEmpty) {
+      final retryCats = await ApiService.instance.getCategories();
+      if (!mounted) return;
+      if (retryCats.success && retryCats.data is List) {
+        _categories = retryCats.data as List<dynamic>;
+      }
+    }
 
     // Build deduplicated category options keyed by real DB id (fallback: slug/id)
-    final categoryItems = <Map<String, String>>[];
-    final seenCatKeys = <String>{};
-    for (final raw in _categories) {
-      if (raw is! Map) continue;
-      final value = (raw['dbId'] ?? raw['id'] ?? raw['slug'] ?? '').toString();
-      final name = (raw['name'] ?? '').toString();
-      if (value.isEmpty || seenCatKeys.contains(value)) continue;
-      seenCatKeys.add(value);
-      categoryItems.add({
-        'value': value,
-        'name': name,
-        'slug': (raw['slug'] ?? raw['id'] ?? '').toString(),
-      });
+    List<Map<String, String>> buildCategoryItems(List<dynamic> rawCats) {
+      final items = <Map<String, String>>[];
+      final seenCatKeys = <String>{};
+      for (final raw in rawCats) {
+        if (raw is! Map) continue;
+        final value = (raw['dbId'] ?? raw['id'] ?? raw['slug'] ?? '').toString();
+        final name = (raw['name'] ?? '').toString();
+        if (value.isEmpty || name.isEmpty || seenCatKeys.contains(value)) continue;
+        seenCatKeys.add(value);
+        items.add({
+          'value': value,
+          'name': name,
+          'slug': (raw['slug'] ?? raw['id'] ?? '').toString(),
+        });
+      }
+      return items;
     }
+
+    List<Map<String, String>> categoryItems = buildCategoryItems(_categories);
+    bool loadingCategories = false;
 
     // Resolve initial category selection strictly against available dropdown values
     String? categoryId;
@@ -150,6 +209,12 @@ class _ProductsTabState extends State<ProductsTab> {
           (productCatName != null && c['name'] == productCatName));
       categoryId = matched.isNotEmpty ? matched.first['value'] : categoryItems.first['value'];
     }
+
+    final rawBadges = _parseBadges(fullProduct?['badges'] ?? existing?['badges']);
+    bool isBestseller = rawBadges.contains('bestseller');
+    bool isNewDrop = rawBadges.contains('new');
+    final otherBadges =
+        rawBadges.where((b) => b != 'bestseller' && b != 'new').toList();
 
     bool uploadingPhoto = false;
     bool saving = false;
@@ -225,7 +290,48 @@ class _ProductsTabState extends State<ProductsTab> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
       ),
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheetState) => Padding(
+        builder: (ctx, setSheetState) {
+          // Load full product description + ALL images in the background
+          // while the sheet is already open on screen!
+          if (!detailsStarted && existing != null) {
+            detailsStarted = true;
+            ApiService.instance
+                .getProductDetail(existing['id'].toString())
+                .then((detailRes) {
+              if (!ctx.mounted) return;
+              setSheetState(() {
+                loadingDetails = false;
+                if (detailRes.success && detailRes.data is Map<String, dynamic>) {
+                  final loaded = detailRes.data as Map<String, dynamic>;
+                  final desc = loaded['description']?.toString();
+                  if (desc != null && desc.isNotEmpty) {
+                    descCtrl.text = desc;
+                  }
+                  final rawImages = loaded['images'];
+                  if (rawImages is List && rawImages.isNotEmpty) {
+                    imageUrls.clear();
+                    for (final img in rawImages) {
+                      if (img is Map && img['url'] != null) {
+                        imageUrls.add(img['url'].toString());
+                      } else if (img is String && img.isNotEmpty) {
+                        imageUrls.add(img);
+                      }
+                    }
+                  }
+                  final loadedCatId = loaded['categoryId']?.toString();
+                  if (loadedCatId != null &&
+                      categoryItems.any((c) => c['value'] == loadedCatId)) {
+                    categoryId = loadedCatId;
+                  }
+                  final loadedBadges = _parseBadges(loaded['badges']);
+                  isBestseller = loadedBadges.contains('bestseller');
+                  isNewDrop = loadedBadges.contains('new');
+                }
+              });
+            });
+          }
+
+          return Padding(
           padding: EdgeInsets.only(
             left: 20,
             right: 20,
@@ -248,9 +354,24 @@ class _ProductsTabState extends State<ProductsTab> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                Text(
-                  existing == null ? 'Add New Clay Piece' : 'Edit Product',
-                  style: ClayTheme.display(22),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        existing == null ? 'Add New Clay Piece' : 'Edit Product',
+                        style: ClayTheme.display(22),
+                      ),
+                    ),
+                    if (loadingDetails)
+                      const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: ClayTheme.warmBrown,
+                        ),
+                      ),
+                  ],
                 ),
                 const SizedBox(height: 14),
 
@@ -439,22 +560,117 @@ class _ProductsTabState extends State<ProductsTab> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
-                if (categoryItems.isNotEmpty)
-                  DropdownButtonFormField<String>(
-                    initialValue: categoryItems.any((c) => c['value'] == categoryId)
-                        ? categoryId
-                        : categoryItems.first['value'],
-                    decoration: const InputDecoration(labelText: 'Category'),
-                    items: categoryItems
-                        .map((c) => DropdownMenuItem<String>(
-                              value: c['value'],
-                              child: Text(c['name'] ?? ''),
-                            ))
-                        .toList(),
-                    onChanged: (v) => setSheetState(() => categoryId = v),
+                const SizedBox(height: 12),
+                // ── ALWAYS-VISIBLE CATEGORY PICKER (matches website categories) ──
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Category *',
+                      style: ClayTheme.body(13, weight: FontWeight.w700),
+                    ),
+                    if (categoryItems.isNotEmpty)
+                      Text(
+                        categoryItems
+                            .where((c) => c['value'] == categoryId)
+                            .map((c) => c['name'] ?? '')
+                            .firstOrNull ??
+                            'Choose one',
+                        style: ClayTheme.body(11.5,
+                            weight: FontWeight.w600, color: ClayTheme.warmBrown),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (loadingCategories)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 10),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: ClayTheme.warmBrown,
+                          ),
+                        ),
+                        SizedBox(width: 8),
+                        Text('Loading categories...'),
+                      ],
+                    ),
+                  )
+                else if (categoryItems.isEmpty)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: ClayTheme.dangerBg,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: ClayTheme.danger.withValues(alpha: 0.4)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.category_outlined,
+                            size: 18, color: ClayTheme.danger),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Could not load categories. Check internet and retry.',
+                            style: ClayTheme.body(12, color: ClayTheme.danger),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () async {
+                            setSheetState(() => loadingCategories = true);
+                            final res = await ApiService.instance.getCategories();
+                            if (!ctx.mounted) return;
+                            setSheetState(() {
+                              loadingCategories = false;
+                              if (res.success && res.data is List) {
+                                _categories = res.data as List<dynamic>;
+                                categoryItems = buildCategoryItems(_categories);
+                                if (categoryItems.isNotEmpty) {
+                                  categoryId = categoryItems.first['value'];
+                                }
+                              }
+                            });
+                          },
+                          child: const Text('Retry'),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: categoryItems.map((c) {
+                      final selected = c['value'] == categoryId;
+                      return ChoiceChip(
+                        label: Text(
+                          c['name'] ?? '',
+                          style: ClayTheme.body(
+                            12.5,
+                            weight: FontWeight.w600,
+                            color: selected ? ClayTheme.ivory : ClayTheme.espresso,
+                          ),
+                        ),
+                        selected: selected,
+                        selectedColor: ClayTheme.espresso,
+                        backgroundColor: ClayTheme.cream,
+                        checkmarkColor: ClayTheme.ivory,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(999),
+                          side: BorderSide(
+                            color: selected ? ClayTheme.espresso : ClayTheme.border,
+                          ),
+                        ),
+                        onSelected: (_) => setSheetState(() => categoryId = c['value']),
+                      );
+                    }).toList(),
                   ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
                   initialValue: productionType,
                   decoration: const InputDecoration(labelText: 'Production Type'),
@@ -466,6 +682,71 @@ class _ProductsTabState extends State<ProductsTab> {
                   onChanged: (v) {
                     if (v != null) setSheetState(() => productionType = v);
                   },
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'Highlight on Website',
+                  style: ClayTheme.body(13, weight: FontWeight.w700),
+                ),
+                const SizedBox(height: 8),
+                Container(
+                  decoration: BoxDecoration(
+                    color: ClayTheme.cream.withValues(alpha: 0.55),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: ClayTheme.border),
+                  ),
+                  child: Column(
+                    children: [
+                      SwitchListTile(
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+                        activeThumbColor: ClayTheme.ivory,
+                        activeTrackColor: ClayTheme.espresso,
+                        secondary: Icon(
+                          isBestseller
+                              ? Icons.star_rounded
+                              : Icons.star_outline_rounded,
+                          color: isBestseller
+                              ? const Color(0xFFC68A12)
+                              : ClayTheme.textMuted,
+                        ),
+                        title: Text(
+                          'Bestseller',
+                          style: ClayTheme.body(13, weight: FontWeight.w700),
+                        ),
+                        subtitle: Text(
+                          'Feature in Bestsellers on your website',
+                          style: ClayTheme.body(11.5, color: ClayTheme.textMuted),
+                        ),
+                        value: isBestseller,
+                        onChanged: (v) => setSheetState(() => isBestseller = v),
+                      ),
+                      const Divider(height: 1, indent: 14, endIndent: 14),
+                      SwitchListTile(
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+                        activeThumbColor: ClayTheme.ivory,
+                        activeTrackColor: ClayTheme.espresso,
+                        secondary: Icon(
+                          Icons.auto_awesome_rounded,
+                          color: isNewDrop
+                              ? ClayTheme.warmBrown
+                              : ClayTheme.textMuted,
+                          size: 20,
+                        ),
+                        title: Text(
+                          'New Drop',
+                          style: ClayTheme.body(13, weight: FontWeight.w700),
+                        ),
+                        subtitle: Text(
+                          'Feature in New Arrivals on your website',
+                          style: ClayTheme.body(11.5, color: ClayTheme.textMuted),
+                        ),
+                        value: isNewDrop,
+                        onChanged: (v) => setSheetState(() => isNewDrop = v),
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 18),
                 Row(
@@ -517,9 +798,22 @@ class _ProductsTabState extends State<ProductsTab> {
                                     );
                                     return;
                                   }
+                                  if (categoryId == null || categoryId!.isEmpty) {
+                                    ScaffoldMessenger.of(ctx).showSnackBar(
+                                      const SnackBar(
+                                          content: Text(
+                                              'Please choose a category for this item.')),
+                                    );
+                                    return;
+                                  }
                                   setSheetState(() => saving = true);
                                   final selectedCat = categoryItems
                                       .where((c) => c['value'] == categoryId);
+                                  final updatedBadges = [
+                                    if (isBestseller) 'bestseller',
+                                    if (isNewDrop) 'new',
+                                    ...otherBadges,
+                                  ].join(',');
                                   final payload = {
                                     'name': nameCtrl.text.trim(),
                                     'description': descCtrl.text.trim(),
@@ -529,6 +823,7 @@ class _ProductsTabState extends State<ProductsTab> {
                                     if (selectedCat.isNotEmpty)
                                       'categoryName': selectedCat.first['name'],
                                     'productionType': productionType,
+                                    'badges': updatedBadges,
                                     'images': imageUrls,
                                   };
                                   final res = existing == null
@@ -558,7 +853,8 @@ class _ProductsTabState extends State<ProductsTab> {
               ],
             ),
           ),
-        ),
+        );
+        },
       ),
     );
 
@@ -602,6 +898,80 @@ class _ProductsTabState extends State<ProductsTab> {
               onSubmitted: (_) => _load(),
             ),
           ),
+          if (_categories.isNotEmpty)
+            SizedBox(
+              height: 40,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      label: Text(
+                        'All',
+                        style: ClayTheme.body(
+                          12,
+                          weight: FontWeight.w600,
+                          color: _selectedCategoryFilter == 'all'
+                              ? ClayTheme.ivory
+                              : ClayTheme.espresso,
+                        ),
+                      ),
+                      selected: _selectedCategoryFilter == 'all',
+                      selectedColor: ClayTheme.espresso,
+                      backgroundColor: ClayTheme.cream,
+                      showCheckmark: false,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(999),
+                        side: BorderSide(
+                          color: _selectedCategoryFilter == 'all'
+                              ? ClayTheme.espresso
+                              : ClayTheme.border,
+                        ),
+                      ),
+                      onSelected: (_) {
+                        setState(() => _selectedCategoryFilter = 'all');
+                        _load();
+                      },
+                    ),
+                  ),
+                  ..._categories.whereType<Map>().map((raw) {
+                    final slug = (raw['slug'] ?? raw['id'] ?? '').toString();
+                    final name = (raw['name'] ?? '').toString();
+                    final selected = _selectedCategoryFilter == slug;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text(
+                          name,
+                          style: ClayTheme.body(
+                            12,
+                            weight: FontWeight.w600,
+                            color: selected ? ClayTheme.ivory : ClayTheme.espresso,
+                          ),
+                        ),
+                        selected: selected,
+                        selectedColor: ClayTheme.espresso,
+                        backgroundColor: ClayTheme.cream,
+                        showCheckmark: false,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(999),
+                          side: BorderSide(
+                            color: selected ? ClayTheme.espresso : ClayTheme.border,
+                          ),
+                        ),
+                        onSelected: (_) {
+                          setState(() => _selectedCategoryFilter = slug);
+                          _load();
+                        },
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+          const SizedBox(height: 6),
           Expanded(
             child: _loading
                 ? const Center(child: CircularProgressIndicator(color: ClayTheme.warmBrown))
@@ -622,6 +992,8 @@ class _ProductsTabState extends State<ProductsTab> {
                                 final p = _products[idx] as Map<String, dynamic>;
                                 final stock = (p['stock'] as num?)?.toInt() ?? 0;
                                 final low = stock <= 3;
+                                final isBest =
+                                    _parseBadges(p['badges']).contains('bestseller');
                                 return ClayCard(
                                   padding: const EdgeInsets.all(12),
                                   child: Row(
@@ -650,10 +1022,41 @@ class _ProductsTabState extends State<ProductsTab> {
                                                 overflow: TextOverflow.ellipsis,
                                               ),
                                               const SizedBox(height: 2),
-                                              Text(
-                                                p['category']?.toString() ?? '',
-                                                style: ClayTheme.body(11.5,
-                                                    color: ClayTheme.textMuted),
+                                              Wrap(
+                                                spacing: 6,
+                                                runSpacing: 4,
+                                                crossAxisAlignment:
+                                                    WrapCrossAlignment.center,
+                                                children: [
+                                                  Text(
+                                                    p['category']?.toString() ?? '',
+                                                    style: ClayTheme.body(11.5,
+                                                        color: ClayTheme.textMuted),
+                                                  ),
+                                                  if (isBest)
+                                                    Container(
+                                                      padding: const EdgeInsets.symmetric(
+                                                          horizontal: 6, vertical: 1.5),
+                                                      decoration: BoxDecoration(
+                                                        color: const Color(0xFFFFF1CC),
+                                                        borderRadius:
+                                                            BorderRadius.circular(999),
+                                                        border: Border.all(
+                                                          color: const Color(0xFFE5B84B),
+                                                          width: 0.8,
+                                                        ),
+                                                      ),
+                                                      child: Text(
+                                                        'BESTSELLER',
+                                                        style: ClayTheme.body(
+                                                          9,
+                                                          weight: FontWeight.w800,
+                                                          color: const Color(0xFF8A5A00),
+                                                          letterSpacing: 0.4,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                ],
                                               ),
                                               const SizedBox(height: 3),
                                               Text(
@@ -666,6 +1069,26 @@ class _ProductsTabState extends State<ProductsTab> {
                                           ),
                                         ),
                                       ),
+                                      IconButton(
+                                        tooltip: isBest
+                                            ? 'Remove from Bestsellers'
+                                            : 'Mark as Bestseller',
+                                        onPressed: () => _toggleBestseller(p),
+                                        visualDensity: VisualDensity.compact,
+                                        padding: EdgeInsets.zero,
+                                        constraints: const BoxConstraints(
+                                            minWidth: 34, minHeight: 34),
+                                        icon: Icon(
+                                          isBest
+                                              ? Icons.star_rounded
+                                              : Icons.star_outline_rounded,
+                                          size: 23,
+                                          color: isBest
+                                              ? const Color(0xFFD19313)
+                                              : ClayTheme.textMuted,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
                                       Container(
                                         padding: const EdgeInsets.symmetric(
                                             horizontal: 4, vertical: 2),

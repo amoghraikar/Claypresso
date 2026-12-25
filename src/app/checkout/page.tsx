@@ -50,6 +50,17 @@ export default function CheckoutPage() {
   const [currentUser, setCurrentUser] = useState<UserType | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [publicSettings, setPublicSettings] = useState<{
+    upiId: string;
+    upiPayeeName: string;
+    whatsappNumber: string;
+    razorpayEnabled: boolean;
+  }>({
+    upiId: '',
+    upiPayeeName: 'Claypresso',
+    whatsappNumber: '',
+    razorpayEnabled: false,
+  });
 
   // Form State
   const [form, setForm] = useState<CheckoutFormValues>({
@@ -109,6 +120,21 @@ export default function CheckoutPage() {
     }
 
     verifyCustomerSession();
+
+    // Fetch public payment settings (Direct UPI ID / Razorpay availability)
+    fetch('/api/settings/public')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (json?.success && json.data) {
+          setPublicSettings({
+            upiId: json.data.upiId || '',
+            upiPayeeName: json.data.upiPayeeName || 'Claypresso',
+            whatsappNumber: json.data.whatsappNumber || '',
+            razorpayEnabled: Boolean(json.data.razorpayEnabled),
+          });
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const shippingFee = hasFreeShipping ? 0 : BUSINESS_RULES.standardShippingFee;
@@ -235,7 +261,33 @@ export default function CheckoutPage() {
 
       const dbOrder = serverRes.data;
 
-      // 2. Create Payment Session via Gateway Provider
+      // 2. Direct UPI Flow (when Razorpay live keys are not configured)
+      if (!publicSettings.razorpayEnabled) {
+        const upiSnapshot = orderService.buildOrderPayload(
+          cart,
+          form,
+          dbOrder.subtotal,
+          dbOrder.shippingFee,
+          {
+            isSimulation: false,
+            paymentStatus: 'pending',
+          }
+        );
+        upiSnapshot.id = dbOrder.id;
+        upiSnapshot.orderNumber = dbOrder.orderNumber;
+        upiSnapshot.total = dbOrder.total;
+        upiSnapshot.subtotal = dbOrder.subtotal;
+        upiSnapshot.shippingFee = dbOrder.shippingFee;
+        upiSnapshot.paymentStatus = 'pending';
+        upiSnapshot.orderStatus = 'pending';
+
+        orderService.saveOrder(upiSnapshot);
+        clearCart();
+        router.push(`/order-confirmation/${dbOrder.id}`);
+        return;
+      }
+
+      // 3. Automated Razorpay Gateway Flow (when live keys are configured)
       const sessionRes = await apiClient.post<any>('/api/payments/create-session', {
         orderId: dbOrder.id,
       });
@@ -247,8 +299,6 @@ export default function CheckoutPage() {
       }
 
       const session = sessionRes.data;
-
-      // 3. Complete Payment Flow (Live or Honest Sandbox)
       let verifyPayload: any;
 
       if (!session.isTestMode && typeof window !== 'undefined' && session.keyId) {
@@ -300,13 +350,9 @@ export default function CheckoutPage() {
           return;
         }
       } else {
-        // Sandbox / Test Mode (Credentials pending in environment)
-        verifyPayload = {
-          orderId: dbOrder.id,
-          paymentId: `pay_test_${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}`,
-          signature: 'mock_verified_signature',
-          gatewayOrderId: session.gatewayOrderId,
-        };
+        setSubmitError('Online card gateway is not configured. Please use Direct UPI.');
+        setSubmitting(false);
+        return;
       }
 
       // 4. Server-side payment verification & stock deduction
@@ -780,7 +826,10 @@ export default function CheckoutPage() {
               </p>
 
               <div className={styles.paymentList} role="radiogroup" aria-label="Payment Method Selection">
-                {PAYMENT_METHODS.map((pm) => {
+                {(publicSettings.razorpayEnabled
+                  ? PAYMENT_METHODS
+                  : PAYMENT_METHODS.filter((pm) => pm.id === 'UPI')
+                ).map((pm) => {
                   const isSelected = form.paymentMethod === pm.id;
                   return (
                     <label
@@ -818,17 +867,22 @@ export default function CheckoutPage() {
                 })}
               </div>
 
-              {/* Gateway Integration Notice */}
+              {/* Friendly Payment Info Notice */}
               <div className={styles.gatewayBoundaryNotice}>
-                <ShieldCheck size={20} color="var(--color-warning)" style={{ flexShrink: 0, marginTop: 2 }} />
+                <ShieldCheck size={20} color="var(--color-warm-brown)" style={{ flexShrink: 0, marginTop: 2 }} />
                 <div>
-                  <strong>Payment Integration Boundary</strong>
-                  {gatewayConfig.isConfigured ? (
-                    <span>Live payment gateway is configured and active.</span>
+                  {publicSettings.razorpayEnabled ? (
+                    <>
+                      <strong>Secure Online Payment</strong>
+                      <span>Pay instantly via UPI, Debit/Credit Card, or NetBanking.</span>
+                    </>
                   ) : (
-                    <span>
-                      The checkout architecture is decoupled and ready for official Razorpay / Stripe gateway keys. Sensitive credentials (CVV, PINs) are never stored. Test mode allows inspecting complete review &amp; confirmation contracts.
-                    </span>
+                    <>
+                      <strong>Direct UPI Payment (Zero Fees)</strong>
+                      <span>
+                        After you tap Place Order, you&apos;ll see our official UPI QR code and UPI ID to pay easily using GPay, PhonePe, Paytm, or any UPI app. Your order is confirmed as soon as we receive your payment.
+                      </span>
+                    </>
                   )}
                 </div>
               </div>
@@ -855,6 +909,28 @@ export default function CheckoutPage() {
               {errors.termsAgreed && (
                 <div className={styles.fieldError} style={{ marginTop: '-8px', marginBottom: '16px' }} role="alert">
                   <AlertCircle size={14} /> {errors.termsAgreed}
+                </div>
+              )}
+
+              {/* Inline Error right above CTA so it is always visible */}
+              {submitError && (
+                <div
+                  role="alert"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '12px 14px',
+                    borderRadius: '14px',
+                    background: 'var(--color-error-bg)',
+                    color: 'var(--color-error)',
+                    border: '1px solid var(--color-error)',
+                    fontSize: '13.5px',
+                    marginBottom: 14,
+                  }}
+                >
+                  <AlertCircle size={16} style={{ flexShrink: 0 }} />
+                  <span>{submitError}</span>
                 </div>
               )}
 

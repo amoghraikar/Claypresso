@@ -16,6 +16,7 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _currentIndex = 0;
+  late final List<Widget> _pages;
 
   static const _titles = [
     '',
@@ -25,20 +26,25 @@ class _HomeShellState extends State<HomeShell> {
     'Studio Menu',
   ];
 
-  void _goToTab(int idx) {
-    setState(() => _currentIndex = idx);
-  }
-
   @override
-  Widget build(BuildContext context) {
-    final pages = [
+  void initState() {
+    super.initState();
+    _pages = [
       DashboardTab(onNavigateTab: _goToTab),
       const OrdersTab(),
       const ProductsTab(),
       const CustomOrdersTab(),
       MoreTab(onSignOut: widget.onSignOut),
     ];
+  }
 
+  void _goToTab(int idx) {
+    if (idx == _currentIndex) return;
+    setState(() => _currentIndex = idx);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: ClayTheme.ivory,
       appBar: AppBar(
@@ -73,7 +79,12 @@ class _HomeShellState extends State<HomeShell> {
               )
             : Text(_titles[_currentIndex]),
       ),
-      body: pages[_currentIndex],
+      // Keep every tab alive in memory so tab switches are 0ms instant
+      // with zero re-fetching spinners.
+      body: IndexedStack(
+        index: _currentIndex,
+        children: _pages,
+      ),
       bottomNavigationBar: Container(
         decoration: const BoxDecoration(
           border: Border(top: BorderSide(color: ClayTheme.border)),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import '../services/api_service.dart';
 import '../theme.dart';
 import '../widgets/clay_widgets.dart';
@@ -21,6 +22,8 @@ class _AuthScreenState extends State<AuthScreen> {
   bool _needsSetup = false;
   bool _signupCodeConfigured = false;
   bool _hasDefaultStarter = false;
+  bool _googleLoading = false;
+  String? _googleServerClientId;
 
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
@@ -48,8 +51,13 @@ class _AuthScreenState extends State<AuthScreen> {
 
   Future<void> _loadStatus() async {
     setState(() => _checking = true);
-    final res = await ApiService.instance.getSetupStatus();
+    final results = await Future.wait([
+      ApiService.instance.getSetupStatus(),
+      ApiService.instance.getGoogleAuthStatus(),
+    ]);
     if (!mounted) return;
+    final res = results[0];
+    final googleRes = results[1];
     if (res.success && res.data is Map<String, dynamic>) {
       final d = res.data as Map<String, dynamic>;
       setState(() {
@@ -60,7 +68,64 @@ class _AuthScreenState extends State<AuthScreen> {
         _error = null;
       });
     }
+    if (googleRes.success && googleRes.data is Map<String, dynamic>) {
+      final g = googleRes.data as Map<String, dynamic>;
+      if (g['mobileEnabled'] == true && g['clientId'] != null) {
+        setState(() => _googleServerClientId = g['clientId'].toString());
+      }
+    }
     setState(() => _checking = false);
+  }
+
+  Future<void> _submitGoogleSignIn() async {
+    if (_googleServerClientId == null || _googleServerClientId!.isEmpty) {
+      setState(() => _error = 'Google Sign-In is being set up. Please use email and password for now.');
+      return;
+    }
+    setState(() {
+      _error = null;
+      _googleLoading = true;
+    });
+
+    try {
+      await GoogleSignIn.instance.initialize(serverClientId: _googleServerClientId);
+      final account = await GoogleSignIn.instance.authenticate();
+      final idToken = account.authentication.idToken;
+      if (idToken == null || idToken.isEmpty) {
+        if (mounted) {
+          setState(() {
+            _googleLoading = false;
+            _error = 'Could not read your Google account details. Please try again.';
+          });
+        }
+        return;
+      }
+
+      final res = await ApiService.instance.googleSignInAdmin(idToken);
+      if (!mounted) return;
+      setState(() => _googleLoading = false);
+
+      if (res.success) {
+        widget.onAuthenticated();
+      } else {
+        await GoogleSignIn.instance.signOut();
+        setState(() => _error = res.error ?? 'This Google account does not have owner access.');
+      }
+    } on GoogleSignInException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _googleLoading = false;
+        if (e.code != GoogleSignInExceptionCode.canceled) {
+          _error = 'Google Sign-In was cancelled or could not finish. Please try again.';
+        }
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _googleLoading = false;
+        _error = 'Could not sign in with Google right now. Please try email and password.';
+      });
+    }
   }
 
   Future<void> _submitLogin() async {
@@ -105,45 +170,6 @@ class _AuthScreenState extends State<AuthScreen> {
       widget.onAuthenticated();
     } else {
       setState(() => _error = res.error ?? 'Could not create owner account.');
-    }
-  }
-
-  Future<void> _editServerUrl() async {
-    final ctrl = TextEditingController(text: ApiService.instance.baseUrl);
-    final updated = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: ClayTheme.ivory,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-        title: Text('Store Server URL', style: ClayTheme.display(20)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '• USB cable: http://127.0.0.1:3000\n'
-              '• Emulator: http://10.0.2.2:3000\n'
-              '• Wi-Fi / Hotspot: http://<mac-ip>:3000\n'
-              '• Live site: https://claypresso.com',
-              style: ClayTheme.body(12.5, color: ClayTheme.mutedBrown, height: 1.5),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: ctrl,
-              decoration: const InputDecoration(hintText: 'http://127.0.0.1:3000'),
-              keyboardType: TextInputType.url,
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('Save')),
-        ],
-      ),
-    );
-    if (updated != null && updated.trim().isNotEmpty) {
-      await ApiService.instance.setBaseUrl(updated);
-      await _loadStatus();
     }
   }
 
@@ -298,27 +324,90 @@ class _AuthScreenState extends State<AuthScreen> {
                                 )
                               else if (_isSignUp && !signupAllowed)
                                 Container(
-                                  padding: const EdgeInsets.all(16),
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 18, vertical: 24),
                                   decoration: BoxDecoration(
-                                    color: ClayTheme.cream.withValues(alpha: 0.65),
-                                    borderRadius: BorderRadius.circular(16),
+                                    color: ClayTheme.cream.withValues(alpha: 0.72),
+                                    borderRadius: BorderRadius.circular(20),
                                     border: Border.all(color: ClayTheme.border),
                                   ),
-                                  child: Text(
-                                    'Owner sign-up is locked for security.\n\n'
-                                    '• Sign in with an existing owner account to add co-owners in More → Studio Team.\n'
-                                    '• Or set ADMIN_SIGNUP_CODE in your server .env file to enable invite-code sign-up.',
-                                    style: ClayTheme.body(12.5,
-                                        color: ClayTheme.mutedBrown, height: 1.5),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Container(
+                                        width: 52,
+                                        height: 52,
+                                        decoration: BoxDecoration(
+                                          color: ClayTheme.peach,
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                              color: ClayTheme.blush.withValues(alpha: 0.6)),
+                                        ),
+                                        child: const Icon(
+                                          Icons.verified_user_outlined,
+                                          color: ClayTheme.espresso,
+                                          size: 26,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 14),
+                                      Text(
+                                        'Private Studio Access',
+                                        textAlign: TextAlign.center,
+                                        style: ClayTheme.display(20),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        'This app is reserved for Claypresso owners and invited team members.',
+                                        textAlign: TextAlign.center,
+                                        style: ClayTheme.body(13,
+                                            color: ClayTheme.mutedBrown, height: 1.45),
+                                      ),
+                                      const SizedBox(height: 14),
+                                      Container(
+                                        width: double.infinity,
+                                        padding: const EdgeInsets.all(12),
+                                        decoration: BoxDecoration(
+                                          color: ClayTheme.surface,
+                                          borderRadius: BorderRadius.circular(14),
+                                          border: Border.all(color: ClayTheme.borderSubtle),
+                                        ),
+                                        child: Text(
+                                          'Already have an owner account? Sign in to manage your shop or invite a helper under More → Studio Team.',
+                                          textAlign: TextAlign.center,
+                                          style: ClayTheme.body(12.2,
+                                              color: ClayTheme.espresso, height: 1.45),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 16),
+                                      SizedBox(
+                                        width: double.infinity,
+                                        height: 46,
+                                        child: FilledButton(
+                                          onPressed: () => setState(() {
+                                            _isSignUp = false;
+                                            _error = null;
+                                          }),
+                                          child: const Row(
+                                            mainAxisAlignment: MainAxisAlignment.center,
+                                            children: [
+                                              Text('Go to Sign In'),
+                                              SizedBox(width: 6),
+                                              Icon(Icons.arrow_forward_rounded, size: 17),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 )
                               else ...[
                                 if (_isSignUp && needsInvite) ...[
                                   _field(
                                     controller: _inviteCtrl,
-                                    label: 'Owner Invite Code *',
-                                    icon: Icons.key_rounded,
-                                    obscure: true,
+                                    label: 'Studio Passcode *',
+                                    icon: Icons.vpn_key_outlined,
+                                    obscure: !_showPassword,
                                   ),
                                   const SizedBox(height: 12),
                                 ],
@@ -348,7 +437,7 @@ class _AuthScreenState extends State<AuthScreen> {
                                 ],
                                 _field(
                                   controller: _passwordCtrl,
-                                  label: 'Password *',
+                                  label: _isSignUp ? 'Create Password (8+ chars) *' : 'Password *',
                                   icon: Icons.lock_outline_rounded,
                                   obscure: !_showPassword,
                                   suffix: IconButton(
@@ -439,38 +528,75 @@ class _AuthScreenState extends State<AuthScreen> {
                                     ),
                                   ),
                                 ),
-                              ],
-                              const SizedBox(height: 18),
-                              const Divider(),
-                              const SizedBox(height: 10),
-                              InkWell(
-                                borderRadius: BorderRadius.circular(999),
-                                onTap: _editServerUrl,
-                                child: Padding(
-                                  padding:
-                                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
+                                if (_googleServerClientId != null &&
+                                    _googleServerClientId!.isNotEmpty) ...[
+                                  const SizedBox(height: 14),
+                                  Row(
                                     children: [
-                                      const Icon(Icons.dns_outlined,
-                                          size: 14, color: ClayTheme.textMuted),
-                                      const SizedBox(width: 6),
-                                      Flexible(
+                                      const Expanded(child: Divider()),
+                                      Padding(
+                                        padding: const EdgeInsets.symmetric(horizontal: 10),
                                         child: Text(
-                                          ApiService.instance.baseUrl,
-                                          style: ClayTheme.body(11.5,
+                                          'OR',
+                                          style: ClayTheme.body(11,
                                               color: ClayTheme.textMuted,
-                                              weight: FontWeight.w500),
-                                          overflow: TextOverflow.ellipsis,
+                                              weight: FontWeight.w600,
+                                              letterSpacing: 0.8),
                                         ),
                                       ),
-                                      const SizedBox(width: 4),
-                                      const Icon(Icons.edit_outlined,
-                                          size: 13, color: ClayTheme.warmBrown),
+                                      const Expanded(child: Divider()),
                                     ],
                                   ),
-                                ),
-                              ),
+                                  const SizedBox(height: 14),
+                                  SizedBox(
+                                    width: double.infinity,
+                                    height: 48,
+                                    child: OutlinedButton(
+                                      style: OutlinedButton.styleFrom(
+                                        backgroundColor: Colors.white,
+                                        foregroundColor: ClayTheme.espresso,
+                                        side: const BorderSide(color: ClayTheme.border, width: 1.4),
+                                      ),
+                                      onPressed: (_loading || _googleLoading)
+                                          ? null
+                                          : _submitGoogleSignIn,
+                                      child: _googleLoading
+                                          ? const SizedBox(
+                                              width: 18,
+                                              height: 18,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                                color: ClayTheme.warmBrown,
+                                              ),
+                                            )
+                                          : Row(
+                                              mainAxisAlignment: MainAxisAlignment.center,
+                                              children: [
+                                                Container(
+                                                  width: 22,
+                                                  height: 22,
+                                                  decoration: const BoxDecoration(
+                                                    shape: BoxShape.circle,
+                                                    color: ClayTheme.cream,
+                                                  ),
+                                                  alignment: Alignment.center,
+                                                  child: Text(
+                                                    'G',
+                                                    style: ClayTheme.display(
+                                                      14,
+                                                      weight: FontWeight.w700,
+                                                      color: ClayTheme.warmBrown,
+                                                    ),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 10),
+                                                const Text('Continue with Google'),
+                                              ],
+                                            ),
+                                    ),
+                                  ),
+                                ],
+                              ],
                             ],
                           ),
                         ),

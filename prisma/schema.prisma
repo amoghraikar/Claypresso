@@ -359,3 +359,19 @@ model WebhookEvent {
   @@index([provider])
 }
 
+// -------------------------------------------------------------
+// 10. PERSISTENT MEDIA STORAGE (Serverless-safe)
+// -------------------------------------------------------------
+model MediaAsset {
+  id        String   @id @default(cuid())
+  filename  String
+  folder    String   @default("general")
+  mimeType  String
+  size      Int
+  data      Bytes
+  createdAt DateTime @default(now())
+
+  @@index([folder])
+  @@index([createdAt])
+}
+

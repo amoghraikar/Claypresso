@@ -35,6 +35,7 @@ export default function AuthCard({ initialMode, guestNotice }: AuthCardProps) {
 
   const [mode, setMode] = useState<'login' | 'register'>(initialMode);
   const [currentUser, setCurrentUser] = useState<UserType | null>(null);
+  const [googleEnabled, setGoogleEnabled] = useState(false);
 
   // Common UI State
   const [loading, setLoading] = useState(false);
@@ -74,6 +75,106 @@ export default function AuthCard({ initialMode, guestNotice }: AuthCardProps) {
     setCurrentUser(user);
   }, []);
 
+  // Only show the Google button when Google OAuth is configured on the server
+  useEffect(() => {
+    let active = true;
+    fetch('/api/auth/google/status')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (active && json?.data?.webEnabled === true) {
+          setGoogleEnabled(true);
+        }
+      })
+      .catch(() => {
+        // Leave hidden if status check fails
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Show friendly error if redirected back from Google OAuth
+  useEffect(() => {
+    const oauthErr = searchParams.get('oauth_error');
+    if (!oauthErr) return;
+    const messages: Record<string, string> = {
+      cancelled: 'Google sign-in was cancelled. You can try again anytime.',
+      not_configured: 'Google Sign-In is being set up. Please use email and password for now.',
+      invalid_state: 'Your sign-in session expired. Please try again.',
+      token_exchange_failed: 'Could not complete Google sign-in. Please try again.',
+      missing_id_token: 'Google did not return account details. Please try again.',
+      failed: 'Google sign-in failed. Please try again.',
+    };
+    setError(messages[oauthErr] || 'Google sign-in failed. Please try again.');
+  }, [searchParams]);
+
+  const googleSignInHref = (() => {
+    const redirectParam = searchParams.get('redirect');
+    return redirectParam
+      ? `/api/auth/google?redirect=${encodeURIComponent(redirectParam)}`
+      : '/api/auth/google';
+  })();
+
+  const renderGoogleButton = () => (
+    <div style={{ marginBottom: 16 }}>
+      <a
+        href={googleSignInHref}
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 10,
+          width: '100%',
+          height: 46,
+          borderRadius: '999px',
+          backgroundColor: '#FFFFFF',
+          border: '1.5px solid var(--color-border)',
+          color: 'var(--color-espresso)',
+          fontSize: '14px',
+          fontWeight: 600,
+          textDecoration: 'none',
+          boxShadow: '0 2px 8px rgba(62, 42, 31, 0.06)',
+        }}
+      >
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            fill="#4285F4"
+            d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+          />
+          <path
+            fill="#34A853"
+            d="M12.255 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96h-3.98v3.09C3.515 21.3 7.565 24 12.255 24z"
+          />
+          <path
+            fill="#FBBC05"
+            d="M5.525 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62h-3.98a11.86 11.86 0 000 10.76l3.98-3.09z"
+          />
+          <path
+            fill="#EA4335"
+            d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.69 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+          />
+        </svg>
+        <span>Continue with Google</span>
+      </a>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 10,
+          marginTop: 14,
+          color: 'var(--color-text-muted)',
+          fontSize: '11.5px',
+          textTransform: 'uppercase',
+          letterSpacing: '0.08em',
+        }}
+      >
+        <span style={{ flex: 1, height: 1, background: 'var(--color-border)' }} />
+        <span>or</span>
+        <span style={{ flex: 1, height: 1, background: 'var(--color-border)' }} />
+      </div>
+    </div>
+  );
+
   const handleTabSwitch = (newMode: 'login' | 'register') => {
     setMode(newMode);
     setError(null);
@@ -86,13 +187,6 @@ export default function AuthCard({ initialMode, guestNotice }: AuthCardProps) {
     } else {
       window.history.replaceState(null, '', `/account/register${suffix}`);
     }
-  };
-
-  // 1-Click Demo Customer Autofill (Priya Sharma)
-  const handleFillDemoCustomer = () => {
-    setLoginEmail('priya@example.com');
-    setLoginPassword('PriyaPassword123!');
-    setError(null);
   };
 
   // Handle Login Submit
@@ -377,17 +471,7 @@ export default function AuthCard({ initialMode, guestNotice }: AuthCardProps) {
                   </p>
                 </div>
 
-                {/* 1-Tap Demo Customer Autofill Pill */}
-                <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 16 }}>
-                  <button
-                    type="button"
-                    onClick={handleFillDemoCustomer}
-                    className={styles.demoFillBtn}
-                    title="1-click fill with customer Priya Sharma"
-                  >
-                    <span>✦ 1-Tap Fill Demo Customer (priya@example.com)</span>
-                  </button>
-                </div>
+                {googleEnabled && renderGoogleButton()}
 
                 <form onSubmit={handleLoginSubmit} className={styles.authForm}>
                   {/* Email Field */}
@@ -501,6 +585,8 @@ export default function AuthCard({ initialMode, guestNotice }: AuthCardProps) {
                     Create your account to enjoy fast checkout, track custom orders from Bangalore oven to doorstep, and access private drops.
                   </p>
                 </div>
+
+                {googleEnabled && renderGoogleButton()}
 
                 <form onSubmit={handleRegisterSubmit} className={styles.authForm}>
                   {/* First & Last Name Row */}

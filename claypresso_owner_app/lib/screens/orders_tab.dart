@@ -35,6 +35,7 @@ class _OrdersTabState extends State<OrdersTab> {
 
   String _selectedStatus = 'ALL';
   bool _loading = true;
+  bool _sheetOpen = false;
   String? _error;
   List<dynamic> _orders = [];
 
@@ -65,21 +66,31 @@ class _OrdersTabState extends State<OrdersTab> {
   }
 
   Future<void> _openOrderSheet(Map<String, dynamic> orderSummary) async {
-    final detailRes = await ApiService.instance.getOrderDetail(orderSummary['id'].toString());
-    if (!mounted) return;
-    final order = (detailRes.success && detailRes.data is Map<String, dynamic>)
-        ? detailRes.data as Map<String, dynamic>
-        : orderSummary;
+    // Prevent double-taps from stacking two identical sheets
+    if (_sheetOpen) return;
+    _sheetOpen = true;
+    try {
+      await _showOrderSheet(orderSummary);
+    } finally {
+      _sheetOpen = false;
+    }
+  }
+
+  Future<void> _showOrderSheet(Map<String, dynamic> orderSummary) async {
+    // Open sheet IMMEDIATELY (0ms!) with summary data and enrich in background
+    Map<String, dynamic> order = Map<String, dynamic>.from(orderSummary);
+    bool loadingDetails = true;
+    bool detailsStarted = false;
 
     final currentStatus = order['orderStatus']?.toString() ?? 'PENDING';
     final nextOptions = [currentStatus, ...(_validTransitions[currentStatus] ?? [])];
     String chosenStatus = currentStatus;
     String chosenCourier = order['courier']?.toString() ?? 'India Post';
     final trackingCtrl = TextEditingController(text: order['trackingNumber']?.toString() ?? '');
-    final address = order['shippingAddress'] is Map
+    Map address = order['shippingAddress'] is Map
         ? order['shippingAddress'] as Map
         : <String, dynamic>{};
-    final items = order['items'] is List ? order['items'] as List : [];
+    List items = order['items'] is List ? order['items'] as List : [];
     bool saving = false;
 
     final saved = await showModalBottomSheet<bool>(
@@ -91,6 +102,30 @@ class _OrdersTabState extends State<OrdersTab> {
       ),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) {
+          if (!detailsStarted) {
+            detailsStarted = true;
+            ApiService.instance
+                .getOrderDetail(orderSummary['id'].toString())
+                .then((detailRes) {
+              if (!ctx.mounted) return;
+              setSheetState(() {
+                loadingDetails = false;
+                if (detailRes.success && detailRes.data is Map<String, dynamic>) {
+                  order = detailRes.data as Map<String, dynamic>;
+                  if (order['shippingAddress'] is Map) {
+                    address = order['shippingAddress'] as Map;
+                  }
+                  if (order['items'] is List) {
+                    items = order['items'] as List;
+                  }
+                  if (order['trackingNumber'] != null && trackingCtrl.text.isEmpty) {
+                    trackingCtrl.text = order['trackingNumber'].toString();
+                  }
+                }
+              });
+            });
+          }
+
           return Padding(
             padding: EdgeInsets.only(
               left: 20,
@@ -124,6 +159,18 @@ class _OrdersTabState extends State<OrdersTab> {
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
+                      if (loadingDetails) ...[
+                        const SizedBox(width: 8),
+                        const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: ClayTheme.warmBrown,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(width: 8),
                       ClayPill.forOrderStatus(currentStatus),
                     ],
                   ),
@@ -203,6 +250,47 @@ class _OrdersTabState extends State<OrdersTab> {
                       ),
                     ],
                   ),
+                  if ((order['paymentStatus']?.toString().toUpperCase() ?? '') != 'PAID' &&
+                      currentStatus != 'CANCELLED') ...[
+                    const SizedBox(height: 14),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 46,
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: ClayTheme.success,
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed: saving
+                            ? null
+                            : () async {
+                                setSheetState(() => saving = true);
+                                final res = await ApiService.instance.updateOrder(
+                                  order['id'].toString(),
+                                  paymentStatus: 'PAID',
+                                  orderStatus: currentStatus == 'PENDING'
+                                      ? 'PROCESSING'
+                                      : currentStatus,
+                                );
+                                if (!ctx.mounted) return;
+                                if (res.success) {
+                                  Navigator.pop(ctx, true);
+                                } else {
+                                  setSheetState(() => saving = false);
+                                  ScaffoldMessenger.of(ctx).showSnackBar(
+                                    SnackBar(
+                                        content: Text(
+                                            res.error ?? 'Could not mark order as paid.')),
+                                  );
+                                }
+                              },
+                        icon: const Icon(Icons.verified_rounded, size: 18),
+                        label: Text(
+                          saving ? 'Confirming...' : 'Confirm Payment Received (Mark Paid)',
+                        ),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 16),
                   DropdownButtonFormField<String>(
                     initialValue: chosenStatus,

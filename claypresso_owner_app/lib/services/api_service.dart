@@ -24,10 +24,8 @@ class ApiService {
   static const _keyToken = 'claypresso_admin_token';
   static const _keyUser = 'claypresso_admin_user';
 
-  /// Default URL for Android Emulator pointing to host machine localhost:3000.
-  /// On a real Android phone on the same Wi-Fi, change this in Settings to
-  /// your computer's LAN IP (e.g. http://10.176.9.246:3000) or production URL.
-  static const String defaultBaseUrl = 'http://10.0.2.2:3000';
+  /// Live production storefront & backend API URL.
+  static const String defaultBaseUrl = 'https://claypressoblr.vercel.app';
 
   String baseUrl = defaultBaseUrl;
   String? token;
@@ -36,6 +34,14 @@ class ApiService {
   static const _secureStorage = FlutterSecureStorage();
   static final ApiService instance = ApiService._();
   ApiService._();
+
+  // Persistent HTTP keep-alive client eliminates repeated TCP/TLS handshakes
+  // on every click (saves ~400-900ms per tap on mobile networks).
+  final http.Client _client = http.Client();
+
+  // Short-lived in-memory cache for static category metadata.
+  List<dynamic>? _cachedCategories;
+  DateTime? _categoriesCachedAt;
 
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
@@ -123,27 +129,27 @@ class ApiService {
       http.Response res;
       switch (method) {
         case 'POST':
-          res = await http
+          res = await _client
               .post(uri, headers: _headers(), body: jsonEncode(body ?? {}))
               .timeout(const Duration(seconds: 15));
           break;
         case 'PATCH':
-          res = await http
+          res = await _client
               .patch(uri, headers: _headers(), body: jsonEncode(body ?? {}))
               .timeout(const Duration(seconds: 15));
           break;
         case 'PUT':
-          res = await http
+          res = await _client
               .put(uri, headers: _headers(), body: jsonEncode(body ?? {}))
               .timeout(const Duration(seconds: 15));
           break;
         case 'DELETE':
-          res = await http
+          res = await _client
               .delete(uri, headers: _headers())
               .timeout(const Duration(seconds: 15));
           break;
         default:
-          res = await http
+          res = await _client
               .get(uri, headers: _headers())
               .timeout(const Duration(seconds: 15));
       }
@@ -185,6 +191,31 @@ class ApiService {
 
   // ── AUTH & SETUP ──────────────────────────────────────────────────────────
   Future<ApiResponse<dynamic>> getSetupStatus() => _request('GET', '/api/admin/setup');
+
+  Future<ApiResponse<dynamic>> getGoogleAuthStatus() =>
+      _request('GET', '/api/auth/google/status');
+
+  Future<ApiResponse<dynamic>> googleSignInAdmin(String idToken) async {
+    final res = await _request('POST', '/api/auth/google/mobile', body: {
+      'idToken': idToken,
+    });
+    if (res.success && res.data is Map<String, dynamic>) {
+      final data = res.data as Map<String, dynamic>;
+      final user = data['user'] as Map<String, dynamic>?;
+      final jwt = data['token']?.toString();
+      if (user == null || user['role'] != 'ADMIN') {
+        return ApiResponse(
+          success: false,
+          error: 'This Google account does not have owner access.',
+          statusCode: 403,
+        );
+      }
+      if (jwt != null) {
+        await saveSession(jwt, user);
+      }
+    }
+    return res;
+  }
 
   Future<ApiResponse<dynamic>> login(String email, String password) async {
     final res = await _request('POST', '/api/auth/login', body: {
@@ -271,12 +302,29 @@ class ApiService {
       });
 
   // ── PRODUCTS & INVENTORY ──────────────────────────────────────────────────
-  Future<ApiResponse<dynamic>> getCategories() => _request('GET', '/api/categories');
+  Future<ApiResponse<dynamic>> getCategories({bool forceRefresh = false}) async {
+    final cached = _cachedCategories;
+    final cachedAt = _categoriesCachedAt;
+    if (!forceRefresh &&
+        cached != null &&
+        cachedAt != null &&
+        DateTime.now().difference(cachedAt) < const Duration(minutes: 5)) {
+      return ApiResponse(success: true, data: cached, statusCode: 200);
+    }
+    final res = await _request('GET', '/api/categories');
+    if (res.success && res.data is List) {
+      _cachedCategories = res.data as List<dynamic>;
+      _categoriesCachedAt = DateTime.now();
+    }
+    return res;
+  }
 
-  Future<ApiResponse<dynamic>> getProducts({String? search}) =>
+  Future<ApiResponse<dynamic>> getProducts({String? search, String? category}) =>
       _request('GET', '/api/admin/products', query: {
         'limit': '100',
         if (search != null && search.trim().isNotEmpty) 'search': search.trim(),
+        if (category != null && category.trim().isNotEmpty && category != 'all')
+          'category': category.trim(),
       });
 
   Future<ApiResponse<dynamic>> getProductDetail(String id) =>
