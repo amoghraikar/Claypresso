@@ -1,88 +1,37 @@
-# Claypresso Database Schema & Entity Relationship
+# Claypresso Database Schema
 
-Claypresso uses [Prisma ORM](https://www.prisma.io/) configured in `prisma/schema.prisma`. 
-
-The schema is configured for **SQLite** during local development (zero external services needed) and seamlessly supports **PostgreSQL** in cloud production deployments.
+Claypresso uses **Prisma 7.10.1** with **PostgreSQL** (`@prisma/adapter-pg`), configured via `prisma.config.ts` and `prisma/schema.prisma` (note: Prisma 7 moves `url` out of `schema.prisma` into `prisma.config.ts`).
 
 ---
 
-## Entity Relationship Overview
+## Runtime Connection (`src/lib/prisma.ts`)
 
-```mermaid
-erDiagram
-    User ||--o{ Order : places
-    User ||--o{ CustomOrder : requests
-    User ||--o{ Review : writes
-    User ||--o| Wishlist : owns
-
-    Category ||--o{ Product : categorizes
-    Product ||--o{ ProductImage : contains
-    Product ||--o{ ProductVariant : offers
-    Product ||--o{ Inventory : tracks
-    Product ||--o{ OrderItem : included_in
-    Product ||--o{ Review : receives
-    Product ||--o{ WishlistItem : saved_in
-
-    Order ||--|{ OrderItem : contains
-    Order ||--|| Address : ships_to
-    Order ||--o| Payment : records
-    Order ||--o{ OrderStatusHistory : logs
-
-    CustomOrder ||--o{ CustomOrderImage : attaches
-    CustomOrder ||--o{ CustomOrderMilestone : tracks
-
-    Wishlist ||--o{ WishlistItem : contains
-```
+- Uses a lazy `Proxy` around a singleton `PrismaClient` backed by `PrismaPg`.
+- Prefers `DATABASE_URL_POOLED` over `DATABASE_URL`.
+- Caps the pool at `max: 5` and **always** caches on `globalThis` (dev & prod) to prevent `P2037` connection exhaustion.
 
 ---
 
-## Data Models
+## Models (`prisma/schema.prisma`)
 
-### 1. User (`User`)
-Represents customer and admin accounts.
-- `id`: CUID primary key
-- `email`: Unique email string
-- `passwordHash`: Bcrypt-hashed password
-- `role`: Role enum string (`CUSTOMER` or `ADMIN`)
-- `name`: Full name
-- `phone`: Optional contact phone number
-
-### 2. Product Catalog (`Product`, `Category`, `ProductImage`, `ProductVariant`)
-- `Product`: Base entity holding name, slug, description, price, originalPrice, productionType (`READY_MADE`, `MADE_TO_ORDER`, `CUSTOM`), material, stock count, and badges (`bestseller`, `new`).
-- `Category`: Categorization (`charms`, `keychains`, `mini-phone-charms`, `magnets`, `trays`, `badges`, `hair-pins`).
-- `ProductImage`: Ordered gallery image URLs.
-- `ProductVariant`: Optional colorway / clasp hardware adjustments.
-
-### 3. Order Management (`Order`, `OrderItem`, `Address`, `Payment`)
-- `Order`: Central order entity holding orderNumber (`CLP-YYYY-XXXXX-SUFFIX`), status (`PENDING`, `PROCESSING`, `SHIPPED`, `DELIVERED`, `CANCELLED`), subtotal, discount, shipping fee, and courier info (`courier`, `trackingNumber`, `trackingUrl`).
-- `OrderItem`: Snapshot of product details, variant name, purchased quantity, and unit price at time of order.
-- `Address`: Shipping destination address enforcing domestic Indian pincode and state requirements.
-- `Payment`: Financial transaction record storing gatewayOrderId, gatewayPaymentId, paymentMethod (`UPI`, `CARD`, `NETBANKING`, `COD`), and paymentStatus (`PENDING`, `PAID`, `FAILED`, `REFUNDED`).
-
-### 4. Custom Commissions (`CustomOrder`, `CustomOrderImage`, `CustomOrderMilestone`)
-- `CustomOrder`: Bespoke customer commissions with reference number (`CLP-CUST-XXXX`), status (`INQUIRY_RECEIVED`, `QUOTE_SENT`, `COMMISSION_ACTIVE`, `IN_PRODUCTION`, `COMPLETED`), custom requirements, agreed quote amount, and target delivery date.
-- `CustomOrderImage`: Uploaded customer reference photos.
-- `CustomOrderMilestone`: Craft tracking checkpoints (`SCULPTING`, `IN_KILN`, `GLAZING`, `PACKED`).
-
-### 5. Community & Marketing (`Review`, `Discount`, `Wishlist`)
-- `Review`: Customer reviews with rating (1-5 stars), text, and moderation status (`PENDING`, `APPROVED`, `REJECTED`).
-- `Discount`: Coupon codes with discountType (`PERCENTAGE` or `FIXED`), discountValue, minimumOrderAmount, usageLimit, usageCount, and validUntil timestamp.
-- `Wishlist` / `WishlistItem`: Saved items for authenticated customer accounts.
+1. **`User`**: `id`, `email` (unique), `passwordHash`, `role` (`CUSTOMER` | `ADMIN`), `name`, `phone`.
+2. **`Category`**: `id`, `name` (unique), `slug` (unique), `description`, `image`, `active`, `sortOrder`.
+3. **`Product`**: `id`, `name`, `slug` (unique), `description`, `categoryId`, `collection`, `price`, `originalPrice`, `productionType`, `productionTime`, `stock`, `status`, **`badges`** (comma-separated, e.g. `bestseller,new`).
+4. **`ProductImage` & `ProductVariant` & `Inventory`**: Ordered photo URLs (e.g. `/api/media/<id>`), variant options, and stock thresholds.
+5. **`Order`, `OrderItem`, `Payment`**: Order lifecycle (`PENDING` → `PROCESSING` → `IN_PRODUCTION` → `SHIPPED` → `DELIVERED` → `COMPLETED` / `CANCELLED`), item snapshots, courier/tracking, and payment records (`DIRECT_UPI` or `RAZORPAY`).
+6. **`CustomOrder` & `CustomQuote`**: Bespoke requests and quoted pricing/days.
+7. **`Review`, `Wishlist`, `WishlistItem`**: Reviews with moderation status and saved customer wishlists.
+8. **`Discount` & `SiteSetting`**: Promo codes and key-value studio settings (including `upi_id`, `upi_payee_name`, `whatsapp_number`, `free_shipping_threshold`, `standard_shipping_rate`, `operating_status`, `announcement_text`).
+9. **`AuditLog` & `WebhookEvent`**: Admin action audit trail and webhook idempotency keys.
+10. **`MediaAsset`**: Persistent serverless-safe image storage (`id`, `filename`, `folder`, `mimeType`, `size`, `data: Bytes`, `createdAt`) served by `GET /api/media/[id]`.
 
 ---
 
-## Migrations & Database Management
+## Commands
 
 ```bash
-# Push schema updates directly to database
-npm run db:push
-
-# Generate new Prisma Client types
 npx prisma generate
-
-# Open visual Prisma Studio database browser
+npx prisma db push
+npx prisma db seed
 npx prisma studio
-
-# Seed or reset database with sample records
-npm run db:seed
 ```

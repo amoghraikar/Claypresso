@@ -6,43 +6,57 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [0.2.0] - 2026-12-25
+
+### Added
+- **Direct UPI / QR Checkout & Mark Paid Flow (₹0 Fees)**:
+  - Added `GET /api/settings/public` exposing non-sensitive storefront & UPI settings (`upiId`, `upiPayeeName`, `whatsappNumber`, `razorpayEnabled`).
+  - Added **Direct UPI Payments** card in Seller App **More → Store Settings** (`settings_screen.dart`).
+  - Updated `/order-confirmation/[orderId]` to generate a local scannable UPI QR code (`qrcode`), Copy UPI ID & order reference buttons, `upi://pay?...` deep link, WhatsApp screenshot button, and live DB order refresh.
+  - Added **Confirm Payment Received (Mark Paid)** button in Seller App `orders_tab.dart`; `PATCH /api/admin/orders/[id]` atomically deducts stock, records `DIRECT_UPI` payment, and advances `PENDING` → `PROCESSING`.
+- **Persistent Serverless Media Storage**:
+  - Added `MediaAsset` table to `prisma/schema.prisma`.
+  - Updated `StorageService` to store uploads in PostgreSQL on Vercel (fixes `EROFS: read-only file system`).
+  - Added `GET /api/media/[id]` with immutable CDN caching headers (`max-age=31536000, immutable`).
+- **Website Brand Favicon**:
+  - Generated `src/app/favicon.ico` (`16/32/48`), `src/app/icon.png` (`512×512`), and `src/app/apple-icon.png` (`180×180`) from the Claypresso emblem.
+- **Bestsellers & New Drops Management**:
+  - Exposed `badges` in `GET /api/admin/products`.
+  - Added **Highlight on Website** switches (**Bestseller** / **New Drop**) in Seller App product form and a 1-tap **★ Star** toggle on each product card.
+- **Category Selection & Filtering in Seller App**:
+  - Replaced hidden dropdown with always-visible tappable **Category \*** pills (with retry banner on offline/error) and a horizontal category filter bar on the Catalog tab.
+- **Google OAuth 2.0 (Auto-Hidden When Unconfigured)**:
+  - Implemented `src/lib/googleOAuth.ts` (JWKS verification via `jose`), web routes (`/api/auth/google`, `/callback`), mobile route (`/api/auth/google/mobile`), status route (`/api/auth/google/status`), and unit tests.
+  - Automatically hides the **Continue with Google** button and `OR` divider on both web and Seller App while unconfigured.
+- **Owner Android Seller App (`claypresso_owner_app/`)**:
+  - Built full Flutter app styled to match website tokens, custom adaptive Android icon & splash screen, encrypted JWT storage, Camera + multi-Gallery uploads, clean Create Account UX without developer jargon, and renamed release APKs (`Claypresso-Seller.apk` / `Claypresso-Seller-32bit.apk`).
+- **Prisma 7 Migration & CI**:
+  - Migrated to Prisma 7.10.1 + PostgreSQL (`@prisma/adapter-pg`, `prisma.config.ts`).
+  - Added Vitest unit tests (`21/21` passing) and `.github/workflows/ci.yml`.
+  - Added `.vercelignore` keeping Vercel deploys fast (~3–5s uploads).
+
+### Changed
+- **Seller App Latency & Double-Tap Fixes**:
+  - Switched `ApiService` to a persistent HTTP keep-alive `http.Client` with a 5-minute category cache.
+  - Switched `HomeShell` to `IndexedStack` so tab switches are instant with zero re-fetching.
+  - Added `_sheetOpen` tap-guards preventing duplicate stacked sheets and opened Product/Order sheets immediately while loading full details in the background.
+  - Added optimistic UI updates for stock `+ / -` and **★ Bestseller** toggles.
+- **Customer & Admin Separation**:
+  - Disabled guest checkout and guest custom requests; users must sign in or register.
+  - Removed custom cursor and static product/category fallbacks in `productDbService.ts`.
+  - Removed unused demo customer autofill helper from `AuthCard.tsx`.
+
+### Fixed
+- **Missing Spacing Tokens**: Restored `--space-5: 20px`, `--space-7: 28px`, and `--space-14: 56px` in `src/styles/tokens.css`, fixing zero-padding collapse across 27+ CSS rules (including `/account/orders/[orderId]` Delivery Address & Payment Method card).
+- **Order Detail Card UI**: Added vertical divider on desktop, styled `Paid` / `Pending Verification` pill, and **View UPI QR / Payment Details →** link.
+- **Prisma Connection Exhaustion (`P2037`)**: Always cache singleton on `globalThis` (including production), prefer `DATABASE_URL_POOLED`, and cap pool size (`max: 5`).
+- **Homepage Resilience**: Refactored category bento grid in `src/app/page.tsx` to skip missing indices gracefully instead of crashing on empty results.
+- **Mobile Layout Fixes**: Resolved `ProductCard` badge/heart overlap, price/shipping clipping, and invisible `GRID` button contrast.
+- **Hardened Security**: Fail-fast `AUTH_SECRET` in production, auth + ownership checks on payments and custom quote approvals, rate-limited exact-phone order tracking, and disabled mock payment verification in production.
+
+---
+
 ## [0.1.0] - 2026-09-14
 
 ### Added
-- **Editorial Scrapbook Bento Rebuild**:
-  - Implemented Claymorphic dual-shadow token system (`--shadow-clay-card`, `--shadow-clay-pill`, `--shadow-clay-pressed`).
-  - Added authentic washi tape corner attachments (`.washi-tape`), postmark rubber stamps (`.stamp-seal`), and polaroid frames (`.polaroid-frame`).
-  - Redesigned homepage with modular bento grid layout, studio quick-stat chips, and editorial numbering across category cards (`01 / ARCHIVE`, `02 / BESTSELLER`, etc.).
-  - Floating frosted glass capsule header with `backdrop-filter: blur(16px)` and tactile claymorphic cart button.
-- **Dedicated Mouse Effects & Interactive Motion Pass**:
-  - Single-listener global pointer engine in `MouseContext.tsx` calculating normalized position, velocity, and speed in a shared `requestAnimationFrame` loop.
-  - Soft clay custom cursor with trailing spring ring, contextual morphing states (`VIEW` badge on product cards, expand on links, compress on buttons), and restrained 3-particle warm micro-trail.
-  - Magnetic physics primitives (`Magnetic.tsx`) with 8–14px CTA pull and independent nested arrow motion.
-  - Product card 3D tilt with image follow (`TiltCard.tsx`) and dynamic shadow response.
-  - Hero scene multi-layer parallax with 3D object tilt on hero cat charm composition and counter-drifting dragon tile.
-  - Desktop product detail gallery hover depth lens with 6px cursor follow and 1.025 slight zoom.
-  - Auto-deactivation on touch devices (`@media (pointer: coarse)`) and respect for `prefers-reduced-motion`.
-- **Quality Assurance & Security Hardening (Step 14)**:
-  - Atomic database transactions in `/api/orders` verifying real-time stock levels, preventing oversell under concurrency.
-  - Enforced domestic India-only shipping destination validation (`UNSUPPORTED_COUNTRY`).
-  - Cryptographic magic-bytes inspection for uploaded custom order reference images (JPEG, PNG, WebP) in `/api/upload`.
-  - Collision-resistant order numbers (`CLP-YYYY-XXXXX-SUFFIX`).
-  - Review moderation workflow defaulting customer submissions to `PENDING` queue with duplicate review prevention (`DUPLICATE_REVIEW`).
-- **Production Backend & External Integrations (Step 12-13)**:
-  - Payment gateway session creation and HMAC signature verification for Razorpay and Stripe.
-  - Webhook handlers with event ID recording for replay attack prevention.
-  - Courier tracking URL generation for India Post and DTDC.
-  - Sliding-window IP rate limiting utility on sensitive endpoints.
-- **Admin Operations Dashboard (Step 11)**:
-  - Analytics overview (revenue, order status breakdown, inventory warnings).
-  - Product catalog manager, variant adjustment, and stock replenishment.
-  - Custom commission quote workflow and status milestone updater.
-  - Discount coupon engine with percentage/fixed rupee rules, expiration dates, and usage limits.
-- **Bespoke Custom Creation (Step 7)**:
-  - Interactive multi-step commission request flow at `/custom/request`.
-  - Multi-file image upload, reference corkboard layout, and customer quote approval screen.
-- **Core E-Commerce Foundation (Steps 1-6)**:
-  - Next.js 15 App Router structure with React 19.
-  - Complete product catalog, category discovery, search, and filtering.
-  - Slide-out cart drawer with free-shipping threshold tracker (₹500+).
-  - Indian domestic checkout flow and guest order tracking at `/track-order`.
+- Initial Next.js 15 App Router storefront, scrapbook bento homepage, catalog, cart drawer, checkout, custom order request flow, admin dashboard, and Prisma schema.

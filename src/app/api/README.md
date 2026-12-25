@@ -6,40 +6,38 @@ This directory contains all backend API route handlers powering the Claypresso c
 
 ## Route Map
 
-```
+```text
 src/app/api/
-├── admin/                      # Role-restricted admin management APIs
-│   ├── custom-orders/          # Custom commission quotes & milestone progression
-│   ├── customers/              # Customer profile records & lifetime value
+├── admin/                      # Role-restricted admin & Seller App APIs
+│   ├── account/                # Owner profile & password management
+│   ├── custom-orders/          # Custom commission quotes & status updates
+│   ├── customers/              # Customer profile records
 │   ├── dashboard/              # High-level revenue & fulfillment metrics
 │   ├── discounts/              # Coupon creation, rules, and usage caps
 │   ├── inventory/              # Real-time stock level adjustments
-│   ├── orders/                 # Order status progression & courier dispatch
-│   ├── products/               # Product CRUD & image reordering
+│   ├── orders/                 # Fulfillment, courier dispatch, & Mark Paid stock deduction
+│   ├── products/               # Product CRUD (including badges for bestseller/new)
 │   ├── reviews/                # Customer review moderation queue
-│   └── settings/               # Studio shipping & business rule configurations
+│   ├── settings/               # Studio rules & Direct UPI settings
+│   ├── setup/                  # Owner onboarding & passcode-gated signup
+│   └── team/                   # Invited studio team accounts
 ├── auth/                       # Authentication handlers
-│   ├── login/                  # Password verification & session cookie issuance
-│   ├── logout/                 # Session revocation & cookie invalidation
-│   ├── me/                     # Current session profile retrieval
-│   └── register/               # New customer registration
-├── checkout/                   # Pre-checkout validation
-│   └── validate/               # Server-side subtotal, discount, and shipping check
-├── custom/                     # Bespoke commissions
-│   └── orders/                 # Custom request intake & customer approval handlers
-├── orders/                     # Order processing & tracking
-│   ├── [id]/                   # Individual order retrieval
-│   ├── route.ts                # Atomic order placement with stock deduction
-│   └── track/                  # Public guest tracking lookup
-├── payments/                   # Payment gateway processing
-│   ├── create-session/         # Razorpay / Stripe session initiation
-│   ├── verify/                 # Signature verification & order payment update
-│   └── webhook/                # Idempotent gateway capture event listener
-├── products/                   # Public product catalog queries
-│   ├── [slug]/                 # Individual product specification
-│   └── route.ts                # Catalog filtering, search, and sorting
+│   ├── google/                 # Optional Google OAuth (status, start, callback, mobile)
+│   ├── login/                  # Rate-limited password verification & JWT issuance
+│   ├── logout/                 # Cookie clearing
+│   ├── me/                     # Current session profile & PATCH update
+│   └── register/               # Customer-only registration
+├── categories/                 # Active categories (includes dbId & slug)
+├── checkout/validate/          # Server-side subtotal, discount, and shipping check
+├── collections/                # Collection counts (bestsellers, new-arrivals, etc.)
+├── custom/orders/              # Authenticated custom request intake & quote approval
+├── media/[id]/                 # Streams persisted Postgres MediaAsset images (immutable cache)
+├── orders/                     # Authenticated order placement, history, & rate-limited tracking
+├── payments/                   # Optional Razorpay session, verify, & idempotent webhook
+├── products/                   # Public catalog filtering, search, sorting, & detail
 ├── reviews/                    # Public product reviews & submission handler
-├── upload/                     # File upload handler with binary magic-byte inspection
+├── settings/public/            # Force-dynamic public storefront & Direct UPI payment settings
+├── upload/                     # Authenticated magic-byte verified image uploads
 └── wishlist/                   # Customer wishlist synchronization
 ```
 

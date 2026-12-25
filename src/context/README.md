@@ -16,6 +16,6 @@ This directory contains client-side React Context providers managing global UI s
 - Syncs with local storage for guests and the `/api/wishlist` endpoint for logged-in accounts.
 
 ### 3. `MouseContext.tsx`
-- Single global pointer event listener tracking mouse coordinates, velocity, and speed in a `requestAnimationFrame` loop.
-- Manages custom cursor variants (`default`, `link`, `button`, `product`, `drag`).
+- Single global pointer event listener tracking normalized mouse coordinates, velocity, and speed in a `requestAnimationFrame` loop.
+- Powers subtle pointer motion effects (tilt/parallax) without any custom cursor overlay.
 - Gracefully deactivates on touch screens (`@media (pointer: coarse)`) and respects `prefers-reduced-motion`.

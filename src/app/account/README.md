@@ -1,19 +1,18 @@
 # Customer Account Routes (`src/app/account/`)
 
-Optional customer membership and account management experience.
+Customer authentication, profile, wishlist, and order history experience.
 
 ---
 
 ## Routes
 
-- `/account`: Customer account dashboard showing recent orders, shipping addresses, and saved wishlist.
-- `/account/login`: Email and password authentication form issuing the `claypresso_token` cookie.
-- `/account/register`: New customer onboarding form.
-- `/account/orders`: Full historical list of past customer purchases with individual receipts.
-- `/account/orders/[orderId]`: Detailed view of an individual past order.
+- `/account`: Customer dashboard hydrated from `/api/auth/me` showing DB-backed recent orders, wishlist, and profile editor.
+- `/account/login`: Email/password sign-in (`AuthCard`) issuing the `claypresso_auth_token` cookie. Shows **Continue with Google** automatically only when Google OAuth is configured.
+- `/account/register`: Customer-only registration form (always assigns `role: 'CUSTOMER'`).
+- `/account/orders/[orderId]`: Detailed order view with timeline, status pill, Delivery Address / Payment Method card, and **View UPI QR / Payment Details →** link for pending orders.
 
 ---
 
 ## Architecture Note
 
-Guest checkout remains the default and primary checkout mechanism for Claypresso. Creating an account is completely optional and offered as a convenience for repeat collectors.
+Guest checkout and guest custom requests are disabled — customers must sign in or create an account before placing an order or submitting a custom commission. Zero admin links appear on customer account pages.

@@ -6,35 +6,29 @@ This directory houses backend modules, integrations, and helper libraries used b
 
 ## Modules Overview
 
-### 1. `db.ts`
-- Global singleton instance of `PrismaClient` with connection reuse in Next.js development hot-reloading.
-- Exports configured `prisma` client for transactional queries.
+### 1. `prisma.ts`
+- Lazily initialized Prisma 7 singleton backed by `@prisma/adapter-pg` (`PrismaPg`).
+- Prefers `DATABASE_URL_POOLED`, caps pool size (`max: 5`), and caches on `globalThis` in both dev and production.
 
 ### 2. `auth.ts`
-- Stateless authentication utilities powered by `jose` JWT and `bcryptjs`.
-- Functions:
-  - `signJwtToken(payload)`: Signs JWT using `HS256` and `JWT_SECRET`.
-  - `verifyJwtToken(token)`: Validates signature and expiration.
-  - `getSessionUser(request)`: Extracts and verifies user session from HTTP-only cookie.
-  - `hashPassword(plain)` / `comparePassword(plain, hash)`: Secure password cryptography.
+- Stateless authentication utilities powered by `jose` JWT and `bcryptjs` using `AUTH_SECRET` (fail-fast in production).
+- Supports both HTTP-only cookie (`claypresso_auth_token`) and `Authorization: Bearer <jwt>` headers (used by the Seller App).
 
-### 3. `shipping.ts`
-- Domestic shipping fee calculator and courier tracking integration.
-- Functions:
-  - `calculateServerShipping(subtotal, weightGrams)`: Free shipping at ₹500+, flat ₹60 under ₹500.
-  - `generateTrackingUrl(courier, trackingNumber)`: Generates tracking URL for India Post (`Speed Post`) or DTDC.
-  - `validatePincode(pincode)`: Enforces valid 6-digit Indian postal codes.
+### 3. `googleOAuth.ts`
+- Google ID token verification via Google's official JWKS (`jose`), `isAllowedAdminEmail`, `findOrCreateGoogleUser` (strict customer vs admin separation), and `safeRelativeRedirect`.
 
-### 4. `storage.ts`
-- File upload handling and security sanitization.
-- Functions:
-  - `validateMagicBytes(buffer)`: Verifies binary signature against JPEG, PNG, and WebP magic numbers.
-  - `saveUploadedFile(file, folder)`: Processes and stores uploads in sandboxed public media folders.
+### 4. `validation.ts`
+- Shared Zod 4 request validation schemas across auth, orders, inventory, discounts, and products.
 
-### 5. `rateLimit.ts`
-- In-memory sliding-window rate limiter for sensitive API routes (auth, uploads, orders).
-- Blocks IP addresses exceeding defined thresholds with reset windows.
+### 5. `shipping.ts`
+- Domestic shipping fee calculator (free at `₹500+`, flat `₹60` under `₹500`), courier tracking URL builder (`India Post`, `DTDC`, `Blue Dart`, `Delhivery`), and 6-digit Indian pincode validator.
 
-### 6. `email.ts`
-- Order confirmation and custom commission quote notifications.
-- Supports SMTP / Resend in production, with fallback to structured console logging in development.
+### 6. `storage/storageService.ts`
+- Magic-byte image verification (JPEG, PNG, GIF, WebP), `5 MB` cap, MIME/extension allowlists.
+- Persists to PostgreSQL `MediaAsset` (`/api/media/<id>`) on Vercel, or local disk (`public/uploads/`) in local dev.
+
+### 7. `rateLimit.ts`
+- In-memory sliding-window rate limiter with per-record `windowMs` GC and `.unref()` timers.
+
+### 8. `payments/` & `notifications/`
+- Decoupled Razorpay HMAC provider (mock verification disabled in production) and order notification helpers.

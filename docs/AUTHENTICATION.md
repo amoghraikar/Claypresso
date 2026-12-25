@@ -1,48 +1,29 @@
 # Authentication & Session Management
 
-Claypresso implements a lightweight, stateless authentication architecture powered by **Jose JWT** and **bcryptjs**.
+Claypresso uses stateless **HS256 JWTs (`jose`)** with **`bcryptjs`** password hashing, plus optional **Google OAuth 2.0**.
 
 ---
 
-## 1. Principles
+## 1. Account Rules
 
-- **Guest-First**: Customers are never forced to create an account to browse, configure custom orders, or complete checkout.
-- **Stateless Tokens**: User sessions are authenticated using signed JWT tokens, avoiding server-side session store bottlenecks.
-- **HTTP-Only Cookies**: Tokens are stored strictly in `HttpOnly`, `SameSite=Lax`, and `Secure` (production) cookies, neutralizing browser XSS token theft.
-
----
-
-## 2. Token Payload
-
-```ts
-interface TokenPayload {
-  userId: string;
-  email: string;
-  role: 'CUSTOMER' | 'ADMIN';
-  name: string;
-}
-```
+- **Mandatory Accounts for Orders & Custom Requests**: Guest checkout and guest custom commission requests are disabled. `/checkout` and `/custom/request` prompt users to sign in or register while preserving cart state via `?redirect=`.
+- **No Self-Service Admin Creation**: Customer sign-up (`POST /api/auth/register`) and website Google OAuth (`forAdmin: false`) always assign `role: 'CUSTOMER'`.
+- **Storefront Isolation**: Customer header, footer, account page, and `AuthCard` contain zero admin portal links.
 
 ---
 
-## 3. Middleware Role-Based Access Control (`src/middleware.ts`)
+## 2. Token & Secret Handling
 
-```ts
-// Path matcher protecting admin routes
-if (request.nextUrl.pathname.startsWith('/admin')) {
-  const token = request.cookies.get('claypresso_token')?.value;
-  if (!token) {
-    return NextResponse.redirect(new URL('/account/login', request.url));
-  }
-  const payload = await verifyJwtToken(token);
-  if (!payload || payload.role !== 'ADMIN') {
-    return NextResponse.redirect(new URL('/account/login?error=unauthorized', request.url));
-  }
-}
-```
+- **Signing Secret**: `AUTH_SECRET` (fails fast in production if unset).
+- **Web Cookie**: `claypresso_auth_token` (`HttpOnly`, `SameSite=Lax`, `Secure` in production).
+- **Seller App**: Uses `Authorization: Bearer <jwt>` stored in encrypted Android Keystore (`flutter_secure_storage`).
+- **Session Hydration**: `/account`, `/checkout`, and `/custom/request` verify the active session from `GET /api/auth/me`.
 
 ---
 
-## 4. Password Security
+## 3. Optional Google OAuth 2.0 (`src/lib/googleOAuth.ts`)
 
-Passwords are hashed using `bcryptjs` with salt rounds prior to persistence in the database. Raw passwords are never logged or stored.
+- Cryptographically verifies Google ID tokens against Google's official JWKS (`https://www.googleapis.com/oauth2/v3/certs`) checking `iss`, `aud`, and `email_verified === true`.
+- **Auto-Hidden When Unconfigured**: `GET /api/auth/google/status` reports `{ webEnabled, mobileEnabled, clientId }`. While env vars are absent, both the website and Seller App hide the **Continue with Google** button and `OR` divider completely.
+- **Website Flow**: `GET /api/auth/google` → CSRF `HttpOnly` state cookie → `GET /api/auth/google/callback` (`timingSafeEqual` state verification) → `CUSTOMER` account.
+- **Seller App Flow**: `google_sign_in` v7 → `POST /api/auth/google/mobile` → strictly allows only existing DB `ADMIN` accounts or emails in `ADMIN_ALLOWED_EMAILS`.

@@ -299,7 +299,7 @@ export default function OrderDetailPage() {
 
           {/* Two-Column Shipping & Payment Info (Zero sensitive credentials) */}
           <div className={styles.metaGrid}>
-            <div>
+            <div className={styles.metaCol}>
               <div className={styles.metaColTitle}>Delivery Address</div>
               <p className={styles.metaText}>
                 <strong>{shippingAddress.fullName}</strong>
@@ -315,16 +315,55 @@ export default function OrderDetailPage() {
               </p>
             </div>
 
-            <div>
+            <div className={styles.metaCol}>
               <div className={styles.metaColTitle}>Payment Method</div>
               <p className={styles.metaText}>
-                <strong>{paymentMethod === 'UPI' ? 'UPI' : 'Card'}</strong>
+                <strong>{paymentMethod === 'UPI' ? 'Direct UPI' : 'Card'}</strong>
                 <br />
-                Status: {paymentStatus.toUpperCase()}
-                <br />
-                <span style={{ fontSize: '12px', color: 'var(--color-text-muted)', display: 'block', marginTop: 4 }}>
-                  Processed securely via 256-bit encrypted gateway. Zero card or banking details stored.
+                <span
+                  style={{
+                    display: 'inline-block',
+                    marginTop: 6,
+                    padding: '3px 10px',
+                    borderRadius: '999px',
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    letterSpacing: '0.04em',
+                    textTransform: 'uppercase',
+                    background:
+                      paymentStatus.toLowerCase() === 'paid'
+                        ? 'var(--color-success-bg)'
+                        : 'var(--color-warning-bg)',
+                    color:
+                      paymentStatus.toLowerCase() === 'paid'
+                        ? 'var(--color-success)'
+                        : 'var(--color-warning)',
+                  }}
+                >
+                  {paymentStatus.toLowerCase() === 'paid' ? 'Paid' : 'Pending Verification'}
                 </span>
+                <span style={{ fontSize: '12.5px', color: 'var(--color-text-secondary)', display: 'block', marginTop: 8, lineHeight: 1.5 }}>
+                  {paymentStatus.toLowerCase() === 'paid'
+                    ? 'Payment confirmed. Your order is being prepared at our Bangalore studio.'
+                    : 'Your order is confirmed as soon as our studio verifies your UPI payment.'}
+                </span>
+                {paymentStatus.toLowerCase() !== 'paid' && (
+                  <Link
+                    href={`/order-confirmation/${order.id}`}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      marginTop: 10,
+                      fontSize: '12.5px',
+                      fontWeight: 700,
+                      color: 'var(--color-warm-brown)',
+                      textDecoration: 'underline',
+                    }}
+                  >
+                    View UPI QR / Payment Details →
+                  </Link>
+                )}
               </p>
             </div>
           </div>

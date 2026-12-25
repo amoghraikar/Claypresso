@@ -9,11 +9,11 @@ This directory houses the reusable UI and layout components for Claypresso, buil
 ```
 src/components/
 ├── common/             # Global layout & shared application components
-│   ├── Header/         # Frosted glassmorphic sticky navigation capsule
-│   ├── Footer/         # Atelier footer with newsletter & studio notes
+│   ├── StorefrontShell/# Hides Header, Footer, and CartDrawer on /admin/*
+│   ├── Header/         # Responsive frosted glass navigation capsule
+│   ├── Footer/         # Atelier footer (zero admin links)
 │   ├── CartDrawer/     # Slide-out interactive cart drawer with free shipping bar
-│   ├── CustomCursor/   # Physical mouse cursor with trailing spring & particle trail
-│   └── Motion/         # Centralized physics interaction primitives
+│   └── Motion/         # Subtle scroll & pointer motion primitives
 ├── product/            # E-commerce product display components
 │   ├── ProductCard/    # Claymorphic polaroid card with washi tape & 3D tilt
 │   ├── ProductDetail/  # High-res gallery with hover depth lens & spec accordion

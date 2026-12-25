@@ -1,170 +1,80 @@
 # Claypresso — System Architecture & Technical Design
 
-## 1. High-Level System Architecture
+## 1. High-Level Architecture
 
-Claypresso is architected as a modern, unified Next.js 15 application utilizing the App Router. The client components deliver a tactile, physics-driven UI, while the server components and route handlers provide secure, transactional business logic directly connected to Prisma ORM.
+Claypresso is a unified full-stack commerce system consisting of:
+- **Customer Storefront** (`src/app/`): Next.js 15 App Router website served from Vercel (`https://claypressoblr.vercel.app`).
+- **Owner Seller Android App** (`claypresso_owner_app/`): Flutter Android app communicating with `/api/admin/*`, `/api/upload`, `/api/categories`, and `/api/auth/google/*` over HTTPS using Bearer JWTs.
+- **Database** (`prisma/schema.prisma`): Serverless PostgreSQL via Prisma 7.10.1 + `@prisma/adapter-pg`.
+- **Media Storage** (`src/lib/storage/storageService.ts`): PostgreSQL `MediaAsset` byte storage served via `/api/media/[id]` with immutable Edge CDN caching (`max-age=31536000, immutable`) on Vercel; local disk (`public/uploads/`) in local dev.
 
-```
-┌─────────────────────────────────────────────────────────────────────────┐
-│                           CLIENT BROWSER                                │
-│                                                                         │
-│  ┌───────────────────────┐  ┌─────────────────┐  ┌──────────────────┐   │
-│  │   Tactile Clay UI     │  │  Custom Cursor  │  │   Cart & State   │   │
-│  │  (Claymorphism/Bento) │  │  (RAF / Physics)│  │   (Local Storage)│   │
-│  └───────────┬───────────┘  └────────┬────────┘  └────────┬─────────┘   │
-└──────────────┼───────────────────────┼────────────────────┼─────────────┘
-               │                       │                    │
-               ▼                       ▼                    ▼
-┌─────────────────────────────────────────────────────────────────────────┐
-│                     NEXT.JS 15 APPLICATION LAYER                        │
-│                                                                         │
-│  ┌───────────────────────────────────────────────────────────────────┐  │
-│  │                      Edge / Node Middleware                       │  │
-│  │     (Security Headers, CORS Isolation, Rate Limiting, RBAC)       │  │
-│  └─────────────────────────────────┬─────────────────────────────────┘  │
-│                                    │                                    │
-│        ┌───────────────────────────┴──────────────────────────┐         │
-│        ▼                                                      ▼         │
-│  ┌──────────────────────────┐                   ┌────────────────────┐  │
-│  │ Server Components (RSC)  │                   │ Route Handlers     │  │
-│  │ (Catalog, Static Pages,  │                   │ (/api/orders, auth,│  │
-│  │  SEO, Dynamic Metadata)  │                   │  admin, payments)  │  │
-│  └─────────────┬────────────┘                   └──────────┬─────────┘  │
-└────────────────┼───────────────────────────────────────────┼────────────┘
-                 │                                           │
-                 ▼                                           ▼
-┌─────────────────────────────────────────────────────────────────────────┐
-│                     BACKEND SERVICES & INTEGRATIONS                     │
-│                                                                         │
-│  ┌───────────────────┐  ┌──────────────────┐  ┌──────────────────────┐  │
-│  │  Prisma Database  │  │ Payment Gateways │  │ Courier Tracking     │  │
-│  │ (SQLite / Postgres│  │(Razorpay / Stripe│  │ (India Post / DTDC)  │  │
-│  │  with Tx Locks)   │  │ Webhook Handles) │  │ URL Generation       │  │
-│  └───────────────────┘  └──────────────────┘  └──────────────────────┘  │
-│                                                                         │
-│  ┌───────────────────┐  ┌──────────────────┐  ┌──────────────────────┐  │
-│  │ File Storage      │  │ Email Dispatcher │  │ Image Pipeline       │  │
-│  │ (Magic Bytes Anti-│  │ (Resend / SMTP / │  │ (Sharp Resizing &    │  │
-│  │  Exploit Sandbox) │  │  Console Mock)   │  │  WebP Compression)   │  │
-│  └───────────────────┘  └──────────────────┘  └──────────────────────┘  │
-└─────────────────────────────────────────────────────────────────────────┘
+```text
+Customer Browser (Web/Mobile)         Owner Android App (Flutter)
+   │  HttpOnly Cookie Auth                │  Bearer JWT (Encrypted Keystore)
+   │                                      │  Persistent HTTP Keep-Alive Client
+   └──────────────┬───────────────────────┘
+                  ▼
+     Next.js 15 App Router (Vercel)
+      ├── Server Components (/, /shop, /product/[slug])
+      ├── StorefrontShell (hides Header/Footer/Cart on /admin/*)
+      └── API Route Handlers (/api/*)
+            ├── Prisma 7 Singleton (DATABASE_URL_POOLED, max: 5)
+            ├── Media Storage (Postgres MediaAsset -> /api/media/[id])
+            ├── Direct UPI Checkout + Optional Razorpay Provider
+            └── Optional Google OAuth 2.0 (JWKS via jose)
+                  │
+                  ▼
+      Vercel Prisma PostgreSQL (db.prisma.io:5432)
 ```
 
 ---
 
-## 2. Client-Side Motion & Interaction Architecture
+## 2. Database Connection Pooling (Prisma 7)
 
-To maintain 60 FPS performance without memory leaks or layout thrashing, Claypresso implements a centralized interaction tree:
-
-```
-                  ┌──────────────────────┐
-                  │   Window Pointer     │
-                  └──────────┬───────────┘
-                             │ (Single event listener)
-                             ▼
-                  ┌──────────────────────┐
-                  │    MouseProvider     │ (Computes normX, normY, velocity, speed)
-                  └──────────┬───────────┘
-         ┌───────────────────┼─────────────────────┐
-         ▼                   ▼                     ▼
-┌──────────────────┐ ┌────────────────┐ ┌────────────────────┐
-│   CustomCursor   │ │ Magnetic.tsx   │ │ TiltCard.tsx       │
-│ (Soft center dot,│ │ (8-14px spring │ │ (2-4° perspective  │
-│  spring lag ring,│ │  CTA pull with │ │  tilt, card shadow │
-│  micro-trail)    │ │  travel arrow) │ │  displacement)     │
-└──────────────────┘ └────────────────┘ └────────────────────┘
-```
-
-### Safety & Degradation Guards
-- **Coarse Pointer Detection**: Automatically shuts off custom cursor, cursor trail, and magnetic behavior on mobile and tablet touch devices (`@media (pointer: coarse)` and touch events).
-- **Reduced Motion Support**: Strictly honors `prefers-reduced-motion: reduce`, skipping parallax, 3D tilt, and dynamic transformations.
-- **Click Safety**: Cursor overlays use `pointer-events: none !important;` with `z-index: 999999` to guarantee clicks, touches, and input focus are never blocked.
+`src/lib/prisma.ts` uses a **lazily initialized `Proxy`** wrapping a singleton `PrismaClient` backed by `PrismaPg`:
+- Prefers `DATABASE_URL_POOLED` over `DATABASE_URL`.
+- Caps the pool at `max: 5` connections per worker.
+- Always caches the instance on `globalThis` (in **both** development and production) so Next.js build workers and warm serverless functions reuse one pool instead of hitting Postgres `P2037` connection exhaustion.
+- Defers reading `DATABASE_URL` until the first query so unit tests and static build analysis can import modules without requiring live DB env vars.
 
 ---
 
-## 3. Order Processing & Transaction Flow
+## 3. Storefront Separation & Motion
 
-Order creation is executed as an **atomic, all-or-nothing database transaction** to prevent inventory discrepancies and invalid price tampering.
-
-```mermaid
-sequenceDiagram
-    autonumber
-    actor Customer
-    participant API as /api/orders
-    participant DB as Prisma Transaction
-    participant Gateway as Payment Gateway
-
-    Customer->>API: POST /api/orders { items, customer, shippingAddress, couponCode }
-    API->>API: 1. Validate customer inputs with Zod
-    API->>API: 2. Verify country === "India" (Domestic only)
-    API->>DB: Begin Atomic Transaction
-    DB->>DB: 3. Fetch canonical product prices & stock levels from DB
-    DB->>DB: 4. Check available stock (stock >= requestedQty)
-    alt Insufficient Stock
-        DB-->>API: Error: INSUFFICIENT_STOCK
-        API-->>Customer: HTTP 400 Out of Stock
-    end
-    DB->>DB: 5. Decrement inventory (stock = stock - qty)
-    DB->>DB: 6. Transition status to LOW_STOCK or OUT_OF_STOCK if depleted
-    DB->>DB: 7. Validate coupon expiry & decrement remaining usages
-    DB->>DB: 8. Calculate shipping (₹0 if subtotal >= 500, else ₹60)
-    DB->>DB: 9. Insert Order, OrderItems, and Address records
-    DB-->>API: Commit Transaction
-    API->>Gateway: Create Payment Session / Order
-    Gateway-->>API: Gateway Order ID (e.g. order_rzp_123)
-    API-->>Customer: HTTP 201 { orderNumber, gatewayOrderId }
-```
+- **Customer vs. Admin Isolation**: `StorefrontShell` hides the customer Header, Footer, and CartDrawer on `/admin/*`, and customer pages contain zero admin portal links.
+- **No Custom Cursor**: Removed custom cursor overlays in favor of native browser pointers for clarity and responsiveness.
+- **Touch & Reduced Motion**: Animations respect `prefers-reduced-motion` and mobile touch viewports.
 
 ---
 
-## 4. Payment Gateway & Webhook Idempotency
+## 4. Order & Direct UPI Payment Flow
 
-Claypresso integrates with **Razorpay** and **Stripe** using a zero-trust verification model:
-
-1. **Session Creation**:
-   - `/api/payments/create-session` validates that the order exists, is in `PENDING` payment state, and calculates the exact amount from the database.
-2. **Client Verification Handler**:
-   - `/api/payments/verify` validates the cryptographic HMAC signature (`crypto.createHmac('sha256', secret)`) using the gateway's public signature algorithm.
-   - If valid, the order status transitions to `PROCESSING` and payment status to `PAID`.
-3. **Webhook Replay Prevention**:
-   - `/api/payments/webhook` listens for asynchronous capture events.
-   - Incoming event IDs (`event_id`) are recorded in an idempotency table or order notes.
-   - Duplicate delivery of the same webhook payload is identified and acknowledged with `{ processed: true, duplicate: true }` without executing duplicate database adjustments.
+1. Customer must be signed in (`POST /api/orders` returns `401` for guests).
+2. Server validates items/address/pincode with Zod, enforces India-only delivery, recalculates subtotal/shipping (`₹60`, free at `₹500+`), and creates a `PENDING` order in PostgreSQL.
+3. **Direct UPI Mode** (active when Razorpay keys are not set):
+   - Client redirects straight to `/order-confirmation/[orderId]`.
+   - Page fetches `/api/settings/public` (`upiId`, `upiPayeeName`, `whatsappNumber`), generates a local scannable UPI QR code using `qrcode`, provides a `upi://pay?...` deep link, Copy UPI ID button, and optional WhatsApp screenshot link.
+   - Owner taps **Confirm Payment Received (Mark Paid)** in the Seller App → `PATCH /api/admin/orders/[id]` atomically deducts product/variant stock inside `prisma.$transaction`, marks payment `PAID` (`provider: 'DIRECT_UPI'`), and advances `PENDING` → `PROCESSING`.
+4. **Razorpay Mode** (automatically activates when `RAZORPAY_KEY_ID` + `RAZORPAY_KEY_SECRET` are set):
+   - Creates Razorpay order via `/api/payments/create-session`, opens checkout widget, and verifies HMAC-SHA256 signature at `/api/payments/verify`.
 
 ---
 
-## 5. File Upload & Magic-Byte Sandbox Architecture
+## 5. Persistent Media Upload Pipeline
 
-User reference uploads for custom creations (`/custom/request`) are secured against malicious file uploads (e.g., shell scripts disguised with `.png` extensions):
-
-```
-Uploaded File Buffer
-         │
-         ▼
-[Size Check (< 10MB)] ──── Fail ───► HTTP 400 File too large
-         │
-         ▼
-[Magic Byte Inspection]
-  - JPEG: FF D8 FF
-  - PNG:  89 50 4E 47 0D 0A 1A 0A
-  - WebP: 52 49 46 46 .... 57 45 42 50
-         │
-         ├── Fail ───► HTTP 400 Corrupted or forged file format
-         ▼
-[Sharp Processing] (Strip EXIF metadata, re-encode to WebP)
-         │
-         ▼
-[Save to Sandboxed Folder] (`/public/uploads/custom/...`)
-```
+Because Vercel's serverless filesystem (`/var/task`) is read-only:
+- `POST /api/upload` authenticates the caller (requiring `ADMIN` for `folder=products`), applies rate limiting (`20 req/min`), and inspects file size (`<= 5 MB`), extension, MIME type, and **binary magic bytes** (JPEG, PNG, GIF, WebP).
+- When running on Vercel (`process.env.VERCEL`) or with `STORAGE_DRIVER=db`, the file is saved in `MediaAsset` inside PostgreSQL and returns `/api/media/<id>`.
+- `GET /api/media/[id]` streams the bytes with `Content-Type`, `X-Content-Type-Options: nosniff`, and `Cache-Control: public, max-age=31536000, immutable`.
 
 ---
 
-## 6. Authentication & Authorization Model
+## 6. Authentication & Optional Google OAuth
 
-- **Customer vs. Admin Roles**:
-  - `CUSTOMER`: Can view own order history, track shipments, submit custom requests, write reviews, and manage wishlist items.
-  - `ADMIN`: Has full access to `/admin`, can adjust stock levels, fulfill orders, configure coupons, and moderate community reviews.
-- **Stateless Tokens (`jose` JWT)**:
-  - Tokens are signed with `HS256` using `JWT_SECRET`.
-  - Transmitted via **HTTP-only, Secure, SameSite=Lax** cookies (`claypresso_token`).
-  - Middleware enforces path-based access control, redirecting unauthorized users attempting to access `/admin/*` to `/account/login`.
+- **Standard Auth**: Email/password with `bcryptjs` and `HS256` JWTs signed via `AUTH_SECRET` (fail-fast in production if unset).
+- **Web Sessions**: Stored in `claypresso_auth_token` (`HttpOnly`, `SameSite=Lax`, `Secure` in prod). `/account`, `/checkout`, and `/custom/request` hydrate sessions from `/api/auth/me`.
+- **Seller App Sessions**: Bearer JWT stored in encrypted Android Keystore via `flutter_secure_storage`.
+- **Google OAuth 2.0**:
+  - `GET /api/auth/google/status` reports `{ webEnabled, mobileEnabled, clientId }`.
+  - Both web and Seller App automatically hide the **Continue with Google** button when unconfigured.
+  - Web callback always creates `CUSTOMER` accounts; mobile endpoint strictly requires an existing DB `ADMIN` or an email in `ADMIN_ALLOWED_EMAILS`.

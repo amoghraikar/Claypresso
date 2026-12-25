@@ -2,47 +2,38 @@
 
 ## Reporting a Vulnerability
 
-We take the security of Claypresso and our customers' data seriously. If you discover a security vulnerability, please notify our team privately rather than opening a public issue.
-
+If you discover a security vulnerability in Claypresso, please notify us privately rather than opening a public issue:
 - **Email**: `security@claypresso.com`
-- **Response Time**: We aim to acknowledge receipt within **24 hours** and provide a resolution timeframe within **72 hours**.
-
-Please include:
-1. Description of the vulnerability.
-2. Step-by-step reproduction instructions or proof-of-concept.
-3. Potential impact on customer accounts, orders, or database records.
+- Please include reproduction steps and affected routes/screens.
 
 ---
 
 ## Security Architecture & Defenses
 
-Claypresso incorporates multiple layers of security to safeguard transactions, authentication, and user data:
+### 1. Authentication & Fail-Fast Secrets
+- JWTs are signed with `HS256` using `AUTH_SECRET` (`jose`). Production throws immediately if `AUTH_SECRET` is missing.
+- Passwords are hashed with `bcryptjs` (random 36-byte unguessable hashes are assigned to Google-only users).
+- Website sessions use `HttpOnly`, `SameSite=Lax`, `Secure` (production) cookies (`claypresso_auth_token`).
+- Seller App stores its Bearer JWT in encrypted Android Keystore (`flutter_secure_storage`).
 
-### 1. Zero Client-Trusted Calculations
-- All cart subtotals, tax rates, coupon discounts, and shipping fees are recalculated and validated server-side within atomic Prisma database transactions.
-- Client payloads specifying prices or free items are strictly ignored.
+### 2. Strict Role & Account Separation
+- Storefront registration (`POST /api/auth/register`) and web Google OAuth (`forAdmin: false`) always assign `role: 'CUSTOMER'`.
+- Mobile Google OAuth (`POST /api/auth/google/mobile`) strictly permits only existing DB `ADMIN` users or emails listed in `ADMIN_ALLOWED_EMAILS`.
+- Guest checkout and guest custom commission requests are disabled; orders, payments, and quote approvals verify auth + resource ownership.
 
-### 2. Concurrency & Oversell Protection
-- Inventory deductions use atomic conditions (`WHERE stock >= requestedQuantity`).
-- In concurrent purchase scenarios, only orders with available physical inventory can succeed; competing requests are rolled back with an out-of-stock notification.
+### 3. Zero Client-Trusted Pricing & Atomic Stock
+- Order totals, shipping (`₹60`, free at `₹500+`), and discounts are computed strictly server-side.
+- Inventory decrements happen atomically inside `prisma.$transaction` on order verification or owner **Mark Paid**.
+- Mock/sandbox payment verification is blocked in production (`NODE_ENV === 'production'`).
+- Webhook and OAuth state comparisons use length-checked `crypto.timingSafeEqual`.
 
-### 3. File Upload Sandbox & Magic-Byte Validation
-- Files uploaded through `/api/upload` (for bespoke custom commissions) are inspected at the binary level.
-- Extensions alone are not trusted; headers must match the registered magic bytes for JPEG, PNG, or WebP. Files containing executable scripts disguised as images are rejected immediately with HTTP 400.
-- Uploads are sanitized, stripped of EXIF metadata via Sharp, and stored outside of executable paths.
+### 4. File Upload Hardening
+- `POST /api/upload` requires authentication (`ADMIN` role required for `folder=products`), rate-limits (`20 req/min`), caps size (`5 MB`), checks extension/MIME allowlists, and inspects **magic bytes** (JPEG, PNG, GIF, WebP).
+- On Vercel, images persist in PostgreSQL (`MediaAsset`) and are served via `GET /api/media/[id]` with `X-Content-Type-Options: nosniff` and immutable caching.
 
-### 4. Authentication & Authorization (RBAC)
-- Password hashes are computed using `bcryptjs` with salt rounds.
-- Stateless session tokens are generated using `jose` with `HS256` signatures.
-- Cookies are transmitted with `HttpOnly`, `Secure` (in production), and `SameSite=Lax` flags to prevent XSS credential theft.
-- Role-based middleware prevents unauthorized access to `/admin` routes.
-
-### 5. Cryptographic Webhook Verification
-- Inbound payment webhooks from Razorpay and Stripe are verified against HMAC SHA-256 signatures using configured secret keys.
-- Unique event IDs are tracked to prevent replay attacks and double-credit scenarios.
-
-### 6. Rate Limiting & Denial-of-Service Defense
-- Sensitive endpoints (`/api/auth/login`, `/api/upload`, `/api/orders`) enforce sliding-window IP rate limiting to mitigate brute-force credential stuffing and denial-of-service attempts.
+### 5. Rate Limiting & Tracking Privacy
+- Sliding-window rate limiting (`src/lib/rateLimit.ts`) protects `/api/auth/login`, `/api/auth/google/mobile`, `/api/upload`, and `/api/orders/track`.
+- Order tracking requires order number plus either matching email or exact last-10-digit phone number.
 
 ---
 
@@ -50,4 +41,4 @@ Claypresso incorporates multiple layers of security to safeguard transactions, a
 
 | Version | Supported |
 |---|---|
-| 0.1.x (Current) | :white_check_mark: |
+| 0.2.x (Current) | :white_check_mark: |

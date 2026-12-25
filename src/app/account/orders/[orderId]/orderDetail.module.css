@@ -254,16 +254,29 @@
   grid-template-columns: 1fr 1fr;
   gap: var(--space-6);
   margin-bottom: var(--space-8);
-  padding: var(--space-5);
+  padding: var(--space-6);
   background: var(--color-cream);
   border-radius: var(--radius-lg);
   border: 1px solid var(--color-light-taupe);
 }
 
+.metaCol:first-child {
+  padding-right: var(--space-6);
+  border-right: 1px solid var(--color-border);
+}
+
 @media (max-width: 600px) {
   .metaGrid {
     grid-template-columns: 1fr;
-    gap: var(--space-4);
+    gap: var(--space-5);
+    padding: var(--space-5);
+  }
+
+  .metaCol:first-child {
+    padding-right: 0;
+    padding-bottom: var(--space-5);
+    border-right: none;
+    border-bottom: 1px solid var(--color-border);
   }
 }
 

@@ -1,209 +1,74 @@
 # Claypresso REST API Reference
 
-All API routes are implemented as Next.js 15 App Router Route Handlers located under `src/app/api/`.
+Base URL: `https://claypressoblr.vercel.app/api` (Production) or `http://localhost:3000/api` (Development).
 
-Base URL: `http://localhost:3000/api` (Development) or `https://claypresso.com/api` (Production)
-
----
-
-## Table of Contents
-
-- [Authentication](#1-authentication)
-- [Products & Catalog](#2-products--catalog)
-- [Orders & Checkout](#3-orders--checkout)
-- [Payments & Webhooks](#4-payments--webhooks)
-- [Custom Commissions](#5-custom-commissions)
-- [Admin Endpoints](#6-admin-endpoints)
-- [Reviews & Wishlist](#7-reviews--wishlist)
-- [File Uploads](#8-file-uploads)
+All responses use `{ success: boolean, data?: ..., error?: string, code?: string }`.
 
 ---
 
-## 1. Authentication
+## 1. Authentication & Google OAuth
 
-### `POST /api/auth/register`
-Register a new customer account.
-
-**Request Body:**
-```json
-{
-  "name": "Priya Patel",
-  "email": "priya@example.com",
-  "password": "SecurePassword123!",
-  "phone": "+91 98765 43210"
-}
-```
-
-**Response (201 Created):**
-```json
-{
-  "success": true,
-  "data": {
-    "user": {
-      "id": "cuid_123",
-      "email": "priya@example.com",
-      "name": "Priya Patel",
-      "role": "CUSTOMER"
-    }
-  }
-}
-```
-
-### `POST /api/auth/login`
-Authenticate customer or admin user. Sets HTTP-only `claypresso_token` session cookie.
-
-**Request Body:**
-```json
-{
-  "email": "priya@example.com",
-  "password": "SecurePassword123!"
-}
-```
-
-### `GET /api/auth/me`
-Retrieve authenticated profile from active session cookie.
-
-### `POST /api/auth/logout`
-Clears session cookie.
+| Method | Endpoint | Auth | Notes |
+|---|---|---|---|
+| `POST` | `/api/auth/register` | Public | Creates `CUSTOMER` account + wishlist; sets `claypresso_auth_token` HttpOnly cookie |
+| `POST` | `/api/auth/login` | Public | Rate-limited (`10/min/IP`); returns `{ user, token }` and sets cookie |
+| `GET` | `/api/auth/me` | Auth | Returns current user from cookie or Bearer JWT |
+| `PATCH` | `/api/auth/me` | Auth | Updates profile name/phone |
+| `POST` | `/api/auth/logout` | Public | Clears auth cookie |
+| `GET` | `/api/auth/google/status` | Public | Returns `{ webEnabled, mobileEnabled, clientId }` |
+| `GET` | `/api/auth/google?redirect=...` | Public | Starts Google OAuth 2.0 Authorization Code flow for customers |
+| `GET` | `/api/auth/google/callback` | Public | Verifies state + ID token via JWKS; always assigns `CUSTOMER` for new users |
+| `POST` | `/api/auth/google/mobile` | Public | Rate-limited (`15/min/IP`); verifies ID token via JWKS; strictly allows DB `ADMIN` or `ADMIN_ALLOWED_EMAILS` |
 
 ---
 
-## 2. Products & Catalog
+## 2. Catalog, Settings & Media
 
-### `GET /api/products`
-Query catalog items with optional filtering and pagination.
-
-**Query Parameters:**
-- `category`: Category slug (e.g. `charms`, `keychains`)
-- `collection`: Collection filter (`bestsellers`, `new-arrivals`, `under-500`)
-- `status`: Stock status (`IN_STOCK`, `LOW_STOCK`, `OUT_OF_STOCK`)
-- `sort`: `price_asc`, `price_desc`, `newest`
-
-### `GET /api/products/[slug]`
-Retrieve full detail of an individual piece by URL slug.
-
-### `GET /api/categories`
-List all active product categories and counts.
+| Method | Endpoint | Auth | Notes |
+|---|---|---|---|
+| `GET` | `/api/products` | Public | Filters by `category`, `collection` (`bestsellers`, `new-arrivals`, price brackets), `search`, `sort` |
+| `GET` | `/api/products/[slug]` | Public | Single product detail |
+| `GET` | `/api/categories` | Public | Returns active categories with `id` (slug), `dbId` (Prisma CUID), `name`, `slug`, `itemCount`, `coverImage` |
+| `GET` | `/api/collections` | Public | Returns collection counts (`bestsellers`, `new-arrivals`, etc.) |
+| `GET` | `/api/settings/public` | Public | `force-dynamic`; returns `upiId`, `upiPayeeName`, `whatsappNumber`, `operatingStatus`, `announcementText`, `freeShippingThreshold`, `standardShippingFee`, `razorpayEnabled` |
+| `POST` | `/api/upload` | Auth | `ADMIN` required for `folder=products`; rate-limited (`20/min`), max `5 MB`, magic-byte verified. Persists to Postgres `MediaAsset` on Vercel |
+| `GET` | `/api/media/[id]` | Public | Streams image bytes from `MediaAsset` with `Cache-Control: public, max-age=31536000, immutable` |
 
 ---
 
-## 3. Orders & Checkout
+## 3. Orders, Payments & Tracking
 
-### `POST /api/checkout/validate`
-Validate cart items, coupon code, and destination before order creation.
-
-**Request Body:**
-```json
-{
-  "items": [
-    { "productId": "prod_1", "quantity": 1 }
-  ],
-  "couponCode": "CLAYLOVE10",
-  "shippingAddress": {
-    "country": "India",
-    "pincode": "560038"
-  }
-}
-```
-
-**Response (200 OK):**
-```json
-{
-  "success": true,
-  "data": {
-    "subtotal": 520,
-    "discount": 52,
-    "shippingFee": 0,
-    "isFreeShipping": true,
-    "total": 468
-  }
-}
-```
-
-### `POST /api/orders`
-Create an order. Executes atomic transaction validating stock availability and deducting inventory.
-
-**Request Body:**
-```json
-{
-  "customer": {
-    "fullName": "Aarav Sharma",
-    "email": "aarav.sharma@example.com",
-    "phone": "+91 98765 11223"
-  },
-  "shippingAddress": {
-    "fullName": "Aarav Sharma",
-    "addressLine1": "124 Indiranagar 100ft Road",
-    "city": "Bengaluru",
-    "state": "Karnataka",
-    "pincode": "560038",
-    "country": "India"
-  },
-  "items": [
-    { "productId": "c-15", "quantity": 1 }
-  ],
-  "paymentMethod": "UPI",
-  "couponCode": "WELCOME10"
-}
-```
-
-### `POST /api/orders/track`
-Public guest order lookup by order number and email.
+| Method | Endpoint | Auth | Notes |
+|---|---|---|---|
+| `POST` | `/api/checkout/validate` | Public | Server-side cart, integer quantity, discount, and shipping validation |
+| `GET` | `/api/orders` | Auth | Lists authenticated customer's orders |
+| `POST` | `/api/orders` | Auth | **Account required** (no guest checkout); creates order with server-computed totals (`₹60`, free `₹500+`) |
+| `POST` | `/api/orders/track` | Public | Rate-limited; requires order number + matching email or exact last-10-digit phone number |
+| `POST` | `/api/payments/create-session` | Auth (Owner/Admin) | Initializes Razorpay order when live keys are set |
+| `POST` | `/api/payments/verify` | Auth (Owner/Admin) | Verifies HMAC-SHA256 signature; mock tokens rejected in production |
+| `POST` | `/api/payments/webhook` | HMAC | Idempotent Razorpay webhook receiver (`WebhookEvent` table) |
 
 ---
 
-## 4. Payments & Webhooks
+## 4. Custom Commissions
 
-### `POST /api/payments/create-session`
-Generate payment gateway session ID (Razorpay Order or Stripe Session) from pending order ID.
-
-### `POST /api/payments/verify`
-Verify HMAC signature returned from client SDK completion.
-
-### `POST /api/payments/webhook`
-Asynchronous payment capture webhook receiver with signature validation and replay defense.
+| Method | Endpoint | Auth | Notes |
+|---|---|---|---|
+| `POST` | `/api/custom/orders` | Auth | **Account required**; creates bespoke request |
+| `GET` | `/api/custom/orders/[reference]` | Auth (Owner/Admin) | Fetches request & quote details |
+| `POST` | `/api/custom/orders/[reference]/approve` | Auth (Owner/Admin) | Accepts quote |
 
 ---
 
-## 5. Custom Commissions
+## 5. Admin & Seller App Endpoints
 
-### `POST /api/custom/orders`
-Submit bespoke creation request with uploaded references.
+All `/api/admin/*` routes require an authenticated `ADMIN` cookie or `Authorization: Bearer <jwt>` header (except `GET /api/admin/setup` status check).
 
-### `GET /api/custom/orders/[reference]`
-Fetch custom order status, uploaded references, and quote details.
-
-### `POST /api/custom/orders/[reference]/approve`
-Customer approval for proposed custom quote.
-
----
-
-## 6. Admin Endpoints
-
-All admin endpoints require an authenticated `ADMIN` session token.
-
-- `GET /api/admin/dashboard`: Metrics, revenue, sales charts, low-stock count.
-- `GET/POST /api/admin/products`: Product catalog CRUD.
-- `PATCH /api/admin/inventory/adjust`: Manual stock increments/decrements.
-- `GET/PATCH /api/admin/orders/[id]`: Update fulfillment status, courier (`India Post`, `DTDC`), and tracking number.
-- `GET/POST /api/admin/discounts`: Coupon code creation, usage limits, expiry.
-- `GET/PATCH /api/admin/reviews/[id]`: Review moderation queue (`APPROVED`, `REJECTED`).
-
----
-
-## 7. Reviews & Wishlist
-
-- `GET /api/reviews?productId=...`: Retrieve approved reviews for a product.
-- `POST /api/reviews`: Submit review (defaults to `PENDING` moderation).
-- `GET/POST/DELETE /api/wishlist`: Customer wishlist management.
-
----
-
-## 8. File Uploads
-
-### `POST /api/upload`
-Upload an image with multipart/form-data.
-
-- **Restrictions**: Max 10MB, JPEG/PNG/WebP only.
-- **Security**: Binary magic-bytes inspection prevents script execution.
-- **Output**: Returns public URL (e.g. `/images/custom/ref-1726321.webp`).
+- `GET/POST /api/admin/setup` — Owner setup status & initial/passcode-gated onboarding
+- `GET /api/admin/dashboard` — Revenue, order counts, low-stock warnings
+- `GET/POST /api/admin/products` — Catalog list (includes `badges`, supports `?category=<slug>&search=...`) & product creation
+- `GET/PUT/DELETE /api/admin/products/[id]` — Product detail, edit (including `badges` for `bestseller`/`new` & images), delete/archive
+- `PATCH /api/admin/inventory/adjust` — Stock adjustments
+- `GET /api/admin/orders` & `GET/PATCH /api/admin/orders/[id]` — Order fulfillment; setting `paymentStatus: 'PAID'` atomically deducts stock, records `DIRECT_UPI` payment, and advances `PENDING` → `PROCESSING`
+- `GET/POST /api/admin/settings` — Upserts `SiteSetting` keys (including `upi_id`, `upi_payee_name`, `whatsapp_number`)
+- `GET/POST /api/admin/discounts`, `GET/PATCH /api/admin/reviews/[id]`, `GET/POST /api/admin/team`, `GET/PATCH /api/admin/account`
